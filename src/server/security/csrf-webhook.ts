@@ -55,6 +55,21 @@ export function enforceCsrfProtection(request: Request): void {
   } catch {
     // Ignore malformed request URL
   }
+  const forwardedHost = request.headers
+    .get('x-forwarded-host')
+    ?.split(',')[0]
+    ?.trim();
+  const host = forwardedHost || request.headers.get('host')?.trim();
+  if (host) {
+    const proto =
+      request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+    allowed.add(`${proto}://${host}`);
+    allowed.add(`https://${host}`);
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  const vercelProdUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelUrl) allowed.add(`https://${vercelUrl}`);
+  if (vercelProdUrl) allowed.add(`https://${vercelProdUrl}`);
 
   const origin = request.headers.get('origin')?.trim();
   if (origin) {

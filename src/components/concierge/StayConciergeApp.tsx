@@ -403,7 +403,7 @@ export function StayConciergeApp({
           {/* START SIDEBAR (Desktop) / Flattened via `contents` on Mobile */}
           <aside className="contents lg:col-span-5 lg:flex lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:border-e lg:border-[#E9DEC9] lg:bg-[#FBF8F3] lg:p-5 xl:col-span-4 xl:p-6">
             {/* Desktop Luxury Property Hero Card */}
-            <div className="hidden overflow-hidden rounded-2xl border border-[#E9DEC9] bg-white shadow-[0_4px_18px_rgba(31,26,20,0.06)] lg:block">
+            <div className="hidden overflow-hidden rounded-2xl border border-[#E9DEC9] bg-white shadow-[0_4px_18px_rgba(31,26,20,0.06)] lg:block lg:shrink-0">
               <div className="relative h-36 w-full overflow-hidden xl:h-40">
                 <Image
                   src="/images/hero-banner.jpg"
@@ -463,7 +463,7 @@ export function StayConciergeApp({
             </div>
 
             {/* SINGLE 3x3 Interactive Quick-Action Grid */}
-            <div className="order-2 lg:order-none">
+            <div className="order-2 lg:order-none lg:shrink-0">
               <QuickActionGrid
                 language={language}
                 intake={stay.intake}
@@ -473,7 +473,7 @@ export function StayConciergeApp({
             </div>
 
             {/* Desktop Pre-Arrival Readiness Card */}
-            <div className="hidden rounded-2xl border border-[#EFE6D6] bg-white/95 p-4 text-start shadow-[0_2px_12px_rgba(31,26,20,0.04)] lg:block">
+            <div className="hidden rounded-2xl border border-[#EFE6D6] bg-white/95 p-4 text-start shadow-[0_2px_12px_rgba(31,26,20,0.04)] lg:block lg:shrink-0">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold text-[#1F1A14]">
                   {t.desktop.stayOverviewTitle}

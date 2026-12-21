@@ -42,6 +42,9 @@ const LANGUAGE_LABELS: Record<Language, string> = {
 };
 
 export function analyzeConciergeTurn(ctx: ConciergeReplyContext): ConciergeAnalysis {
+  const env = getEnv();
+  const hasLiveLlm = Boolean(env.GEMINI_API_KEY || env.OPENAI_API_KEY);
+
   const chunks = buildUnitScopedKnowledgeBase({
     unit: ctx.unit,
     booking: ctx.booking,
@@ -51,34 +54,40 @@ export function analyzeConciergeTurn(ctx: ConciergeReplyContext): ConciergeAnaly
   const rag = retrieveUnitKnowledge({
     query: ctx.guestMessage,
     chunks,
-    topK: 3,
+    topK: 4,
   });
 
+  // When a real LLM (OpenAI/Gemini) is configured, allow it to handle general,
+  // greeting, and multilingual/transliterated queries naturally using the full
+  // unit knowledge base instead of falsely triggering low-confidence staff takeover.
+  // Real emergencies (lockouts, leaks, injuries) and explicit human requests
+  // ALWAYS trigger immediate Ops escalation regardless of LLM availability.
   const handoff = detectHandoffAndEmergency({
     guestMessage: ctx.guestMessage,
     ragConfidenceScore: rag.confidenceScore,
-    isLowRagConfidence: rag.isLowConfidence,
+    isLowRagConfidence: hasLiveLlm ? false : rag.isLowConfidence,
   });
 
-  const retrievedContextBlock =
+  const contextChunks =
     rag.topMatches.length > 0
-      ? rag.topMatches
-          .map(
-            (m, i) =>
-              `[${i + 1}] ${m.chunk.title} (score=${m.score.toFixed(2)}):\n${m.chunk.content}`
-          )
-          .join('\n\n')
-      : 'No unit knowledge chunk exceeded lexical threshold — answer cautiously and defer to TruStay Operations if uncertain.';
+      ? rag.topMatches.map((m) => m.chunk)
+      : chunks;
+
+  const retrievedContextBlock = contextChunks
+    .map((chunk, i) => `[${i + 1}] ${chunk.title}:\n${chunk.content}`)
+    .join('\n\n');
 
   const systemPrompt = [
     'You are the TruStay AI Guest Concierge (Powered by AL Bayan AI) for TruStay Vacation Home Rentals in Dubai.',
-    `Respond strictly in ${LANGUAGE_LABELS[ctx.language]}. Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.`,
-    'Ground every answer ONLY in the retrieved unit-scoped knowledge chunks below. Never invent codes, credentials, or policies.',
+    `Default response language: ${LANGUAGE_LABELS[ctx.language]}. If the guest writes in another language or script (such as Roman Urdu/Hinglish, Arabic, French, or Hindi), understand them naturally and reply warmly and helpfully.`,
+    'Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.',
+    'Answer conversational greetings and general stay questions warmly and concisely, grounded strictly in the residence facts below. Never invent Wi-Fi passwords, door codes, fees, or building policies.',
+    'If the guest asks about a unit-specific issue not covered below, let them know politely and offer to alert TruStay Operations.',
     '',
     `UNIT: ${ctx.unit.name} (${ctx.unit.address}, DET: ${ctx.unit.detUnitCode ?? 'N/A'})`,
-    `RESERVATION: ${ctx.booking.reservationCode} (${ctx.booking.checkInDate} to ${ctx.booking.checkOutDate}, status=${ctx.booking.status})`,
+    `RESERVATION: ${ctx.booking.reservationCode} (${ctx.booking.checkInDate} to ${ctx.booking.checkOutDate}, status=${ctx.booking.status}, guests registered=${ctx.intake.completedGuestCount}/${ctx.intake.requiredGuestCount})`,
     '',
-    'RETRIEVED UNIT-SCOPED RAG CONTEXT:',
+    'UNIT-SCOPED KNOWLEDGE BASE:',
     retrievedContextBlock,
   ].join('\n');
 
