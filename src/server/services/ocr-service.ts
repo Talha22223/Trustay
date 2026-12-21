@@ -43,14 +43,30 @@ const rawProviderResponseSchema = z.object({
   full_name: z.string().trim().nullable().optional(),
   first_name: z.string().trim().nullable().optional(),
   last_name: z.string().trim().nullable().optional(),
-  document_type: z.enum(['passport', 'emirates_id']).nullable().optional(),
+  document_type: z.preprocess((val) => {
+    if (typeof val !== 'string') return null;
+    const norm = val.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (norm === 'passport' || norm === 'emirates_id') return norm;
+    return null;
+  }, z.enum(['passport', 'emirates_id']).nullable()),
   document_number: z.string().trim().nullable().optional(),
   nationality: z.string().trim().nullable().optional(),
   date_of_birth: z.string().trim().nullable().optional(),
   expiry_date: z.string().trim().nullable().optional(),
-  confidence_score: z.number().min(0).max(1),
-  quality_flags: z.array(z.string().trim().toLowerCase()).default([]),
-  detected_document_count: z.number().int().min(0).max(10).default(1),
+  confidence_score: z.preprocess((val) => {
+    const n = typeof val === 'number' ? val : Number(val);
+    if (!Number.isFinite(n)) return 0;
+    return Math.min(1, Math.max(0, n));
+  }, z.number().min(0).max(1)),
+  quality_flags: z.preprocess(
+    (val) => (Array.isArray(val) ? val : []),
+    z.array(z.string().trim().toLowerCase())
+  ),
+  detected_document_count: z.preprocess((val) => {
+    const n = typeof val === 'number' ? Math.round(val) : Number.parseInt(String(val ?? 1), 10);
+    if (!Number.isFinite(n)) return 0;
+    return Math.min(10, Math.max(0, n));
+  }, z.number().int().min(0).max(10)),
 });
 
 export interface RawOcrProviderOutput {

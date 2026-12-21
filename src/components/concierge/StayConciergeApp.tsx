@@ -47,6 +47,20 @@ function formatMessageTime(isoDate: string): string {
   });
 }
 
+function renderFormattedMessageText(content: string): React.ReactNode {
+  const parts = content.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
+
 export function StayConciergeApp({
   initialStay,
   initialMagicToken = null,
@@ -644,7 +658,9 @@ export function StayConciergeApp({
                                 : 'rounded-ss-md border border-[#EFE6D6] bg-white text-[#1F1A14]'
                             }`}
                           >
-                            <p className="whitespace-pre-line">{msg.content}</p>
+                            <p className="whitespace-pre-line">
+                              {renderFormattedMessageText(msg.content)}
+                            </p>
                             {msg.attachments.length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-1.5">
                                 {msg.attachments.map((att) => (
@@ -704,7 +720,7 @@ export function StayConciergeApp({
                         </div>
                         <div className="max-w-[82%] rounded-2xl rounded-ss-md border border-[#E9DEC9] bg-white px-3.5 py-2.5 text-start text-[13px] leading-relaxed text-[#1F1A14] shadow-xs lg:max-w-[74%] lg:px-4 lg:py-3 lg:text-sm">
                           <p className="whitespace-pre-line">
-                            {streamingReply}
+                            {renderFormattedMessageText(streamingReply)}
                             <span className="ms-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-[#B8860B] align-middle" />
                           </p>
                         </div>

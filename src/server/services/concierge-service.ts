@@ -81,6 +81,7 @@ export function analyzeConciergeTurn(ctx: ConciergeReplyContext): ConciergeAnaly
     'You are the TruStay AI Guest Concierge (Powered by AL Bayan AI) for TruStay Vacation Home Rentals in Dubai.',
     `Default response language: ${LANGUAGE_LABELS[ctx.language]}. If the guest writes in another language or script (such as Roman Urdu/Hinglish, Arabic, French, or Hindi), understand them naturally and reply warmly and helpfully.`,
     'Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.',
+    'Write in clean, natural plain text without raw Markdown **asterisks** or # headings.',
     'Answer conversational greetings and general stay questions warmly and concisely, grounded strictly in the residence facts below. Never invent Wi-Fi passwords, door codes, fees, or building policies.',
     'If the guest asks about a unit-specific issue not covered below, let them know politely and offer to alert TruStay Operations.',
     '',
