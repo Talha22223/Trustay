@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "TruStay DET HH 2.0 Assisted Pre-Fill",
+  "version": "1.0.0",
+  "description": "Assisted pre-fill for Dubai DET Holiday Homes 2.0 check-in forms using short-lived TruStay staff tokens. Leaves OTP, CAPTCHA, and final Save to human review.",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://hh.det.gov.ae/*",
+    "http://localhost:3000/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "TruStay DET Pre-Fill",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://hh.det.gov.ae/Client/Checkin/AddCheckin*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

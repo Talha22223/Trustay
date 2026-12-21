@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-cream: #FBF8F3;
+  --color-cream-surface: #FFFFFF;
+  --color-cream-muted: #F4EDE1;
+  --color-cream-border: #E9DEC9;
+  --color-gold: #B8860B;
+  --color-gold-bright: #C59B27;
+  --color-gold-soft: #F6ECCE;
+  --color-charcoal: #1F1A14;
+  --color-charcoal-muted: #665B4C;
+
+  --font-sans: var(--font-jakarta), var(--font-arabic), var(--font-devanagari), system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-playfair), Georgia, serif;
+}
+
+:root {
+  color-scheme: light;
+  --bg-cream: #FBF8F3;
+  --accent-gold: #B8860B;
+  --accent-gold-bright: #C59B27;
+  --text-charcoal: #1F1A14;
+}
+
+html,
+body {
+  background-color: var(--bg-cream);
+  color: var(--text-charcoal);
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  border-color: #E9DEC9;
+}
+
+/* Custom subtle scrollbars for chat area & modal sheets */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(184, 134, 11, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(184, 134, 11, 0.5);
+}

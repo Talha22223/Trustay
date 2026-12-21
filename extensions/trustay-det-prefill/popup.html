@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TruStay DET HH 2.0 Pre-Fill</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="brand">TruStay</div>
+    <div class="sub">DET HH 2.0 Assisted Pre-Fill · Powered by AL Bayan AI</div>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <label class="label" for="apiBaseUrl">TruStay API URL</label>
+      <input id="apiBaseUrl" type="url" placeholder="http://localhost:3000" />
+
+      <label class="label" for="staffToken">Short-Lived Staff Session Token</label>
+      <input id="staffToken" type="password" placeholder="Paste 30-min token from /admin" />
+
+      <button id="connectBtn" class="btn-primary" type="button">
+        Authenticate &amp; Load Pending Bookings
+      </button>
+    </section>
+
+    <div id="statusBox" class="status hidden"></div>
+
+    <section id="bookingsSection" class="card hidden">
+      <label class="label" for="bookingSelect">Verified Booking</label>
+      <select id="bookingSelect"></select>
+
+      <label class="label" for="guestSelect">Verified Guest</label>
+      <select id="guestSelect"></select>
+
+      <div id="previewBox" class="preview"></div>
+
+      <button id="prefillBtn" class="btn-primary" type="button">
+        Auto-Fill from TruStay
+      </button>
+      <button id="markRegisteredBtn" class="btn-secondary" type="button">
+        Mark DET Registered (After Manual Save)
+      </button>
+      <p class="hint">
+        OTP, CAPTCHA, and final Save on <code>hh.det.gov.ae</code> always remain manual.
+      </p>
+    </section>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>
