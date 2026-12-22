@@ -349,6 +349,7 @@ export interface MissingIntakeItem {
 export interface IntakeEvaluation {
   hasAnyIntakeData: boolean;
   isComplete: boolean;
+  isIdRegistrationComplete: boolean;
   completedGuestCount: number;
   requiredGuestCount: number;
   missingFields: MissingIntakeItem[];
@@ -461,6 +462,7 @@ export interface StayBundle {
   guests: PublicGuestView[];
   messages: MessageRecord[];
   intake: IntakeEvaluation;
+  propertyDetailsUnlocked: boolean;
   documents?: PublicBookingDocumentView[];
   receptionDispatch?: ReceptionDispatchRecord | null;
 }

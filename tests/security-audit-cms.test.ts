@@ -416,8 +416,8 @@ describe('Phase 4 Security Audit, RBAC, CSRF, HMAC Webhooks, OCR Rate Limit & Ad
     );
     expect(cmsRes.status).toBe(200);
 
-    // Live RAG Concierge immediately reflects CMS Wi-Fi update
-    const chatRes = await postMessage(
+    // Before guest ID registration, AI Concierge withholds the updated CMS Wi-Fi password
+    const gatedChatRes = await postMessage(
       new Request(`http://localhost:3000/api/bookings/${booking.id}/messages`, {
         method: 'POST',
         headers: {
@@ -428,8 +428,11 @@ describe('Phase 4 Security Audit, RBAC, CSRF, HMAC Webhooks, OCR Rate Limit & Ad
       }),
       { params: Promise.resolve({ id: booking.id }) }
     );
-    const chatJson = (await chatRes.json()) as { botMessage: { content: string } };
-    expect(chatJson.botMessage.content).toContain('NewLiveCmsPassword2026!');
+    const gatedChatJson = (await gatedChatRes.json()) as {
+      botMessage: { content: string };
+    };
+    expect(gatedChatJson.botMessage.content).not.toContain('NewLiveCmsPassword2026!');
+    expect(gatedChatJson.botMessage.content).toContain('Step 1: ID (Registration)');
 
     // Side-by-side staff OCR edit & verification
     await patchIntake(
@@ -509,6 +512,21 @@ describe('Phase 4 Security Audit, RBAC, CSRF, HMAC Webhooks, OCR Rate Limit & Ad
     expect(verifyJson.guest.fullName).toBe('Ahmed Zaki Alawi');
     expect(verifyJson.guest.verifiedByStaff).toBe(true);
     expect(verifyJson.booking.status).toBe('ready_for_reception');
+
+    // Once guest ID is verified, Live RAG Concierge immediately reflects the updated CMS Wi-Fi password
+    const chatRes = await postMessage(
+      new Request(`http://localhost:3000/api/bookings/${booking.id}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Stay-Token': magicToken,
+        },
+        body: JSON.stringify({ content: 'What is the Wi-Fi password?' }),
+      }),
+      { params: Promise.resolve({ id: booking.id }) }
+    );
+    const chatJson = (await chatRes.json()) as { botMessage: { content: string } };
+    expect(chatJson.botMessage.content).toContain('NewLiveCmsPassword2026!');
 
     // Keyless mark-added + health telemetry check
     const keylessRes = await markKeylessApi(

@@ -128,11 +128,41 @@ describe('Booking State Machine & Intake Validation Domain', () => {
       makeGuest({ ocrConfidence: 0.72, ocrStatus: 'needs_reupload' }),
     ]);
     expect(lowConfEval.isComplete).toBe(false);
+    expect(lowConfEval.isIdRegistrationComplete).toBe(false);
 
     const staffOverrideEval = evaluateIntakeCompleteness(booking, [
       makeGuest({ ocrConfidence: 0.72, ocrStatus: 'needs_reupload', verifiedByStaff: true }),
     ]);
     expect(staffOverrideEval.isComplete).toBe(true);
+    expect(staffOverrideEval.isIdRegistrationComplete).toBe(true);
+  });
+
+  it('unlocks isIdRegistrationComplete only once all required guest IDs are valid, even before optional arrival/parking fields', () => {
+    const twoGuestBooking = makeBooking({
+      numGuests: 2,
+      estimatedArrivalTime: null,
+      parkingRequired: null,
+      guestEmail: null,
+    });
+
+    const zeroGuests = evaluateIntakeCompleteness(twoGuestBooking, []);
+    expect(zeroGuests.isIdRegistrationComplete).toBe(false);
+    expect(zeroGuests.isComplete).toBe(false);
+
+    const oneOfTwoGuests = evaluateIntakeCompleteness(twoGuestBooking, [
+      makeGuest({ id: 'g1', documentNumber: 'P10001' }),
+    ]);
+    expect(oneOfTwoGuests.completedGuestCount).toBe(1);
+    expect(oneOfTwoGuests.isIdRegistrationComplete).toBe(false);
+
+    const allTwoGuests = evaluateIntakeCompleteness(twoGuestBooking, [
+      makeGuest({ id: 'g1', documentNumber: 'P10001' }),
+      makeGuest({ id: 'g2', fullName: 'Sara Alawi', documentNumber: 'P10002' }),
+    ]);
+    expect(allTwoGuests.completedGuestCount).toBe(2);
+    expect(allTwoGuests.isIdRegistrationComplete).toBe(true);
+    // Arrival time, parking, and Keyless email are still missing for reception dispatch
+    expect(allTwoGuests.isComplete).toBe(false);
   });
 
   it('plans strict ordered transitions pending_info -> partial_info -> ready_for_reception', () => {

@@ -87,7 +87,7 @@ export function evaluateIntakeCompleteness(
     | 'guestEmail'
     | 'numGuests'
     | 'checkOutDate'
-  >,
+  > & { status?: BookingStatus },
   guests: GuestRecord[]
 ): IntakeEvaluation {
   const missingFields: MissingIntakeItem[] = [];
@@ -178,9 +178,18 @@ export function evaluateIntakeCompleteness(
     Boolean(booking.guestEmail) ||
     guests.length > 0;
 
+  const hasGuestIssues = missingFields.some((item) => item.field === 'guests');
+  const isIdRegistrationComplete =
+    (booking.numGuests > 0 &&
+      validGuestCount === booking.numGuests &&
+      !hasGuestIssues) ||
+    booking.status === 'ready_for_reception' ||
+    booking.status === 'completed';
+
   return {
     hasAnyIntakeData,
     isComplete: missingFields.length === 0 && validGuestCount === booking.numGuests,
+    isIdRegistrationComplete,
     completedGuestCount: validGuestCount,
     requiredGuestCount: booking.numGuests,
     missingFields,

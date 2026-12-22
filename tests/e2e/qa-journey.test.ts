@@ -476,13 +476,17 @@ describe('Real-World Full-Stack Playwright + PostgreSQL 18 QA Acceptance Harness
     await page.waitForFunction(() => document.documentElement.dir === 'rtl');
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('ar');
 
-    // Step 4: 3x3 Quick-Action Grid + Live Wi-Fi Modal from PostgreSQL
+    // Step 4: 3x3 Quick-Action Grid — ID Registration is Step 1 (#1 card) and Wi-Fi / apartment details are LOCKED before ID is received
     const gridButtons = page.locator('section[aria-label="Quick Actions"] button');
     expect(await gridButtons.count()).toBe(9);
+    expect(await gridButtons.first().textContent()).toContain('تسجيل الهوية');
 
     await page.getByRole('button', { name: 'الواي فاي والاتصال' }).click();
-    await page.getByText('TruStay-PriveB-2215').waitFor({ state: 'visible' });
-    await page.getByText('PriveBay2215!Stay').waitFor({ state: 'visible' });
+    await page
+      .getByText('تفاصيل الشقة مقفلة حتى استلام الهوية')
+      .waitFor({ state: 'visible' });
+    expect(await page.getByText('TruStay-PriveB-2215').count()).toBe(0);
+    expect(await page.getByText('PriveBay2215!Stay').count()).toBe(0);
     await page.getByRole('button', { name: 'إغلاق' }).click();
 
     // Step 5: Blurry & Expired ID OCR Rejection (returns 422 + Arabic re-upload guidance)
@@ -549,6 +553,13 @@ describe('Real-World Full-Stack Playwright + PostgreSQL 18 QA Acceptance Harness
     expect(goodOcrJson.accepted).toBe(true);
     expect(goodOcrJson.booking.status).toBe('ready_for_reception');
     expect(goodOcrJson.receptionDispatch.action).toBe('draft_created');
+
+    // Step 6b: Immediately after ID is received, reload guest portal and verify apartment details & Wi-Fi unlock!
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'الواي فاي والاتصال' }).click();
+    await page.getByText('TruStay-PriveB-2215').waitFor({ state: 'visible' });
+    await page.getByText('PriveBay2215!Stay').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'إغلاق' }).click();
 
     // Step 7: Admin Portal in Real Chrome -> Filter ready_for_reception -> Side-by-Side Verify & Approve Reception Email -> Generate Puppeteer PDF -> Mark Keyless Added
     const adminPage = await browser!.newPage({ viewport: { width: 1280, height: 900 } });

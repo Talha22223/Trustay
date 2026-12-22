@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { CalendarDays, Sparkles } from 'lucide-react';
+import { CalendarDays, Lock, Sparkles } from 'lucide-react';
 import { LanguageSwitcher, TruStayLogoMark } from '@/components/concierge/BrandControls';
 import { TRANSLATIONS } from '@/lib/i18n/translations';
 import type { BookingStatus, Language } from '@/types/domain';
@@ -11,6 +11,7 @@ interface ConciergeHeaderProps {
   onSelectLanguage: (lang: Language) => void;
   isUpdatingLanguage?: boolean;
   unitName?: string;
+  propertyDetailsUnlocked?: boolean;
   reservationCode?: string;
   checkInDate?: string;
   checkOutDate?: string;
@@ -31,6 +32,7 @@ export function ConciergeHeader({
   onSelectLanguage,
   isUpdatingLanguage = false,
   unitName,
+  propertyDetailsUnlocked = false,
   reservationCode,
   checkInDate,
   checkOutDate,
@@ -48,7 +50,11 @@ export function ConciergeHeader({
         <div className="relative h-56 w-full overflow-hidden sm:h-60 lg:h-auto lg:w-auto lg:overflow-visible">
           <Image
             src="/images/hero-banner.jpg"
-            alt={unitName ?? 'TruStay Dubai Business Bay Residence'}
+            alt={
+              propertyDetailsUnlocked && unitName
+                ? unitName
+                : 'TruStay Dubai Vacation Residence'
+            }
             fill
             priority
             sizes="(max-width: 1023px) 100vw, 1px"
@@ -82,11 +88,18 @@ export function ConciergeHeader({
       </div>
 
       {/* CENTER / END-ALIGNED Live Stay Strip (shown when booking is loaded) */}
-      {unitName && bookingStatus && (
+      {bookingStatus && (
         <div className="mt-1 flex flex-wrap items-center justify-center gap-2 px-4 pb-2 text-[11px] lg:mt-0 lg:flex-nowrap lg:px-0 lg:pb-0 lg:text-xs">
-          <span className="rounded-full border border-[#E9DEC9] bg-white/90 px-2.5 py-0.5 font-medium text-[#1F1A14] shadow-xs lg:bg-[#FBF8F3] lg:px-3 lg:py-1">
-            {unitName}
-          </span>
+          {propertyDetailsUnlocked && unitName ? (
+            <span className="rounded-full border border-[#E9DEC9] bg-white/90 px-2.5 py-0.5 font-medium text-[#1F1A14] shadow-xs lg:bg-[#FBF8F3] lg:px-3 lg:py-1">
+              {unitName}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#DFC06C] bg-[#FEF6DF] px-2.5 py-0.5 font-semibold text-[#7A5907] shadow-2xs lg:px-3 lg:py-1">
+              <Lock className="h-3 w-3 text-[#B8860B]" aria-hidden="true" />
+              <span>{t.idGate.stepBadge}</span>
+            </span>
+          )}
           {reservationCode && (
             <span className="rounded-full border border-[#E9DEC9] bg-white/80 px-2.5 py-0.5 font-mono text-[10.5px] text-[#5A4D3F] lg:bg-[#FBF8F3] lg:px-3 lg:py-1 lg:text-[11px]">
               {reservationCode}

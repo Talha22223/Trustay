@@ -144,6 +144,36 @@ export function sanitizeBookingForClient(
   return rest;
 }
 
+export function redactUnitBeforeIdRegistration(unit: UnitRecord): UnitRecord {
+  return {
+    id: unit.id,
+    name: 'TruStay Residence',
+    address: 'Dubai, UAE',
+    detUnitCode: null,
+    receptionEmail: '',
+    googleMapsUrl: null,
+    checkInTime: unit.checkInTime,
+    checkOutTime: unit.checkOutTime,
+    wifiSsid: null,
+    wifiPassword: null,
+    parkingLevel: null,
+    parkingBay: null,
+    parkingInstructions: null,
+    facilitiesInfo: {},
+    houseRules: null,
+    localTips: [],
+    checkoutInstructions: null,
+    keylessIosUrl: '',
+    keylessAndroidUrl: '',
+    nightlyRateAed: null,
+    cleaningFeeAed: null,
+    tourismDirhamPerNightAed: null,
+    securityDepositAed: null,
+    createdAt: unit.createdAt,
+    updatedAt: unit.updatedAt,
+  };
+}
+
 export function sanitizeGuestForClient(guest: GuestRecord): PublicGuestView {
   return {
     id: guest.id,
@@ -499,8 +529,30 @@ export class StayService {
     bookingIdOrCode: string,
     creds: StayAuthCredentials
   ): Promise<StayBundle> {
-    const { booking } = await this.authorizeStayAccess(bookingIdOrCode, creds);
-    return this.assembleStayBundle(booking);
+    const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    return this.assembleStayBundle(booking, { isAdmin });
+  }
+
+  private async assertPropertyDetailsUnlocked(
+    booking: BookingRecord,
+    isAdmin: boolean
+  ): Promise<void> {
+    if (isAdmin) {
+      return;
+    }
+    const guests = await this.repo.listGuestsByBookingId(booking.id);
+    const intake = evaluateIntakeCompleteness(booking, guests);
+    if (!intake.isIdRegistrationComplete) {
+      throw new AppError(
+        ERROR_CODES.ID_REGISTRATION_REQUIRED,
+        `Guest ID registration (${intake.completedGuestCount}/${intake.requiredGuestCount}) must be completed first before property and apartment details are unlocked.`,
+        403,
+        {
+          completedGuestCount: intake.completedGuestCount,
+          requiredGuestCount: intake.requiredGuestCount,
+        }
+      );
+    }
   }
 
   async updatePreferredLanguage(
@@ -1322,7 +1374,8 @@ export class StayService {
     bookingIdOrCode: string,
     creds: StayAuthCredentials
   ): Promise<ReceptionDispatchRecord | null> {
-    const { booking } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    await this.assertPropertyDetailsUnlocked(booking, isAdmin);
     return this.receptionEmailService.getLatestDispatch(booking.id);
   }
 
@@ -1360,7 +1413,8 @@ export class StayService {
     bookingIdOrCode: string,
     creds: StayAuthCredentials
   ): Promise<PublicBookingDocumentView[]> {
-    const { booking } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    await this.assertPropertyDetailsUnlocked(booking, isAdmin);
     const docs = await this.repo.listBookingDocumentsByBookingId(booking.id);
     return docs.map(sanitizeBookingDocumentForClient);
   }
@@ -1376,6 +1430,7 @@ export class StayService {
     meta: RequestMeta
   ) {
     const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    await this.assertPropertyDetailsUnlocked(booking, isAdmin);
     return this.pdfService.generateAndDeliverPdf({
       bookingId: booking.id,
       docType: input.docType,
@@ -1396,6 +1451,7 @@ export class StayService {
     meta: RequestMeta
   ): Promise<SignedUrlGrant> {
     const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    await this.assertPropertyDetailsUnlocked(booking, isAdmin);
     const doc = await this.repo.findBookingDocumentById(pdfDocumentId, booking.id);
     if (!doc) {
       throw new AppError(
@@ -1517,8 +1573,21 @@ export class StayService {
     bookingIdOrCode: string,
     creds: StayAuthCredentials
   ): Promise<MessageRecord[]> {
-    const { booking } = await this.authorizeStayAccess(bookingIdOrCode, creds);
-    return this.repo.listMessagesByBookingId(booking.id);
+    const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    const [messages, guests] = await Promise.all([
+      this.repo.listMessagesByBookingId(booking.id),
+      this.repo.listGuestsByBookingId(booking.id),
+    ]);
+    const intake = evaluateIntakeCompleteness(booking, guests);
+    const unlocked = Boolean(isAdmin || intake.isIdRegistrationComplete);
+    if (unlocked) {
+      return messages;
+    }
+    return messages.filter(
+      (msg) =>
+        typeof msg.metadata?.bookingDocumentId !== 'string' &&
+        msg.metadata?.kind !== 'keyless_activation_confirmation'
+    );
   }
 
   private async handleConciergeHandoffIfNeeded(params: {
@@ -1805,7 +1874,8 @@ export class StayService {
     bookingIdOrCode: string,
     creds: StayAuthCredentials
   ): Promise<KeylessOpsCard> {
-    const { booking } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    await this.assertPropertyDetailsUnlocked(booking, isAdmin);
     const unit = await this.repo.findUnitById(booking.unitId);
     if (!unit) {
       throw new AppError(ERROR_CODES.UNIT_NOT_FOUND, 'Unit not found.', 404);
@@ -2332,7 +2402,10 @@ export class StayService {
     return updated;
   }
 
-  private async assembleStayBundle(booking: BookingRecord): Promise<StayBundle> {
+  private async assembleStayBundle(
+    booking: BookingRecord,
+    options?: { isAdmin?: boolean }
+  ): Promise<StayBundle> {
     const [unit, guests, messages, documents, receptionDispatch] = await Promise.all([
       this.repo.findUnitById(booking.unitId),
       this.repo.listGuestsByBookingId(booking.id),
@@ -2346,15 +2419,28 @@ export class StayService {
     }
 
     const intake = evaluateIntakeCompleteness(booking, guests);
+    const propertyDetailsUnlocked = Boolean(
+      options?.isAdmin || intake.isIdRegistrationComplete
+    );
+    const visibleMessages = propertyDetailsUnlocked
+      ? messages
+      : messages.filter(
+          (msg) =>
+            typeof msg.metadata?.bookingDocumentId !== 'string' &&
+            msg.metadata?.kind !== 'keyless_activation_confirmation'
+        );
 
     return {
       booking: sanitizeBookingForClient(booking),
-      unit,
+      unit: propertyDetailsUnlocked ? unit : redactUnitBeforeIdRegistration(unit),
       guests: guests.map(sanitizeGuestForClient),
-      messages,
+      messages: visibleMessages,
       intake,
-      documents: documents.map(sanitizeBookingDocumentForClient),
-      receptionDispatch,
+      propertyDetailsUnlocked,
+      documents: propertyDetailsUnlocked
+        ? documents.map(sanitizeBookingDocumentForClient)
+        : [],
+      receptionDispatch: propertyDetailsUnlocked ? receptionDispatch : null,
     };
   }
 }

@@ -126,10 +126,63 @@ describe('Phase 3 Integration: Streaming RAG, Emergency Handoff, Pre-Arrival Wor
     };
   }
 
-  it('streams unit-scoped RAG responses via SSE under 1.5s TTFB with live Wi-Fi & Keyless ID 1639087100', async () => {
+  it('gates unit details in SSE chat before ID registration and streams live Wi-Fi & Keyless ID 1639087100 under 1.5s TTFB once ID is received', async () => {
     const created = await createTestBooking({ code: 'TS-SSE-001' });
     const stayAuth = { 'X-Stay-Token': created.magicToken };
 
+    // 1. Before ID registration: SSE streams Step 1 ID Gate notice without leaking Keyless/apartment details
+    const gatedStreamRes = await streamMessageApi(
+      new Request(
+        `http://localhost:3000/api/bookings/${created.booking.id}/messages/stream`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...stayAuth },
+          body: JSON.stringify({
+            content: 'How do I set up the Keyless app and troubleshoot Bluetooth?',
+            language: 'en',
+          }),
+        }
+      ),
+      { params: Promise.resolve({ id: created.booking.id }) }
+    );
+    expect(gatedStreamRes.status).toBe(200);
+    const gatedFrames = parseSseTranscript(await gatedStreamRes.text());
+    const gatedDone = gatedFrames.find((f) => f.event === 'done')!.data as {
+      handoffTriggered: boolean;
+      botMessage: { content: string };
+    };
+    expect(gatedDone.handoffTriggered).toBe(false);
+    expect(gatedDone.botMessage.content).not.toContain('1639087100');
+    expect(gatedDone.botMessage.content).toContain('Step 1: ID (Registration)');
+
+    // Guest Keyless API endpoint is also gated (403 ID_REGISTRATION_REQUIRED) before ID upload
+    const gatedKeylessRes = await getKeylessCardApi(
+      new Request(`http://localhost:3000/api/bookings/${created.booking.id}/keyless`, {
+        headers: stayAuth,
+      }),
+      { params: Promise.resolve({ id: created.booking.id }) }
+    );
+    expect(gatedKeylessRes.status).toBe(403);
+    expect(
+      ((await gatedKeylessRes.json()) as { error: { code: string } }).error.code
+    ).toBe(ERROR_CODES.ID_REGISTRATION_REQUIRED);
+
+    // 2. Upload & verify guest Passport via OCR (1/1 guest ID received -> unlocks apartment details immediately)
+    const idForm = new FormData();
+    idForm.append(
+      'file',
+      new File([VALID_JPEG_BYTES], 'passport.jpg', { type: 'image/jpeg' })
+    );
+    const idOcrRes = await runOcrEndpoint(
+      new Request(
+        `http://localhost:3000/api/bookings/${created.booking.id}/documents/ocr`,
+        { method: 'POST', headers: stayAuth, body: idForm }
+      ),
+      { params: Promise.resolve({ id: created.booking.id }) }
+    );
+    expect(idOcrRes.status).toBe(200);
+
+    // 3. Now SSE streams full Keyless setup (App Store ID 1639087100 + Bluetooth guide) under 1.5s TTFB
     const streamRes = await streamMessageApi(
       new Request(
         `http://localhost:3000/api/bookings/${created.booking.id}/messages/stream`,
@@ -333,10 +386,11 @@ describe('Phase 3 Integration: Streaming RAG, Emergency Handoff, Pre-Arrival Wor
       firstJson.report.items.find((i) => i.reservationCode === 'TS-REM-READY')
     ).toBeUndefined();
 
-    // Arabic reminder message persisted in guest chat thread for b48
+    // Arabic reminder message persisted in guest chat thread for b48 without leaking unit name before ID upload
     const b48Msgs = await repo.listMessagesByBookingId(b48.booking.id);
     expect(b48Msgs).toHaveLength(1);
     expect(b48Msgs[0]!.content).toContain('تذكير ودي قبل الوصول');
+    expect(b48Msgs[0]!.content).not.toContain('2215 Damac Maison Prive B');
 
     // Second identical sweep MUST be idempotent (0 new sends, 2 skipped)
     const secondSweep = await runReminderWorkerApi(

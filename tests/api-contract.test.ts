@@ -169,16 +169,27 @@ describe('TruStay REST API Contract Tests', () => {
     const resolvedJson = (await resolveRes.json()) as {
       authMethod: string;
       stay: {
+        propertyDetailsUnlocked: boolean;
+        intake: { isIdRegistrationComplete: boolean };
         booking: { preferredLang: string; status: string };
-        unit: { name: string; detUnitCode: string; wifiSsid: string };
+        unit: {
+          name: string;
+          detUnitCode: string | null;
+          wifiSsid: string | null;
+          wifiPassword: string | null;
+        };
       };
     };
     expect(resolvedJson.authMethod).toBe('magic_token');
     expect(resolvedJson.stay.booking.preferredLang).toBe('ar');
     expect(resolvedJson.stay.booking.status).toBe('pending_info');
-    expect(resolvedJson.stay.unit.name).toBe('2215 Damac Maison Prive B');
-    expect(resolvedJson.stay.unit.detUnitCode).toBe('BUS-PRI-4XHKY');
-    expect(resolvedJson.stay.unit.wifiSsid).toBe('TruStay-PriveB-2215');
+    // Property & apartment details MUST remain redacted before guest ID registration
+    expect(resolvedJson.stay.propertyDetailsUnlocked).toBe(false);
+    expect(resolvedJson.stay.intake.isIdRegistrationComplete).toBe(false);
+    expect(resolvedJson.stay.unit.name).toBe('TruStay Residence');
+    expect(resolvedJson.stay.unit.detUnitCode).toBeNull();
+    expect(resolvedJson.stay.unit.wifiSsid).toBeNull();
+    expect(resolvedJson.stay.unit.wifiPassword).toBeNull();
 
     const badRes = await resolveQrGet(
       new Request(
@@ -400,9 +411,46 @@ describe('TruStay REST API Contract Tests', () => {
     const g1Json = (await g1Res.json()) as {
       guest: { id: string; documentNumberMasked: string };
       booking: { status: string };
+      intake: { isIdRegistrationComplete: boolean };
     };
     expect(g1Json.booking.status).toBe('partial_info');
     expect(g1Json.guest.documentNumberMasked).toBe('•••••5678');
+    expect(g1Json.intake.isIdRegistrationComplete).toBe(false);
+
+    // With only 1/2 guest IDs submitted, apartment details & Wi-Fi in chat remain locked
+    const gatedStayRes = await getBooking(
+      new Request('http://localhost:3000/api/bookings/TS-2215-FLOW', {
+        headers: stayAuth,
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-FLOW' }) }
+    );
+    const gatedStayJson = (await gatedStayRes.json()) as {
+      stay: {
+        propertyDetailsUnlocked: boolean;
+        unit: { name: string; wifiPassword: string | null };
+      };
+    };
+    expect(gatedStayJson.stay.propertyDetailsUnlocked).toBe(false);
+    expect(gatedStayJson.stay.unit.name).toBe('TruStay Residence');
+    expect(gatedStayJson.stay.unit.wifiPassword).toBeNull();
+
+    const gatedChatRes = await postMessage(
+      new Request('http://localhost:3000/api/bookings/TS-2215-FLOW/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...stayAuth },
+        body: JSON.stringify({
+          content: 'ما هي كلمة مرور الواي فاي؟',
+          language: 'ar',
+        }),
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-FLOW' }) }
+    );
+    expect(gatedChatRes.status).toBe(201);
+    const gatedChatJson = (await gatedChatRes.json()) as {
+      botMessage: { content: string };
+    };
+    expect(gatedChatJson.botMessage.content).not.toContain('PriveBay2215!Stay');
+    expect(gatedChatJson.botMessage.content).toContain('تسجيل الهوية');
 
     const signedUrlRes = await getSignedUrl(
       new Request(
@@ -548,7 +596,7 @@ describe('TruStay REST API Contract Tests', () => {
     );
     expect(historyRes.status).toBe(200);
     const historyJson = (await historyRes.json()) as { messages: unknown[] };
-    expect(historyJson.messages).toHaveLength(2);
+    expect(historyJson.messages).toHaveLength(4);
 
     const stayGetRes = await getBooking(
       new Request('http://localhost:3000/api/bookings/TS-2215-FLOW', {
@@ -557,6 +605,17 @@ describe('TruStay REST API Contract Tests', () => {
       { params: Promise.resolve({ id: 'TS-2215-FLOW' }) }
     );
     expect(stayGetRes.status).toBe(200);
+    const unlockedStayJson = (await stayGetRes.json()) as {
+      stay: {
+        propertyDetailsUnlocked: boolean;
+        unit: { name: string; detUnitCode: string; wifiSsid: string; wifiPassword: string };
+      };
+    };
+    expect(unlockedStayJson.stay.propertyDetailsUnlocked).toBe(true);
+    expect(unlockedStayJson.stay.unit.name).toBe('2215 Damac Maison Prive B');
+    expect(unlockedStayJson.stay.unit.detUnitCode).toBe('BUS-PRI-4XHKY');
+    expect(unlockedStayJson.stay.unit.wifiSsid).toBe('TruStay-PriveB-2215');
+    expect(unlockedStayJson.stay.unit.wifiPassword).toBe('PriveBay2215!Stay');
     expect(repo.auditLogs.some((l) => l.action === 'booking.status_transitioned')).toBe(
       true
     );

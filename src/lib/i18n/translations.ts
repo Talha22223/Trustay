@@ -59,6 +59,19 @@ export interface TranslationDictionary {
     checkOutBy: string;
     privateEncryptedNote: string;
   };
+  idGate: {
+    stepBadge: string;
+    stepPill: string;
+    lockedPill: string;
+    title: string;
+    description: string;
+    ctaButton: string;
+    modalLockedTitle: string;
+    modalLockedBody: string;
+    ocrVerifiedConfirmHint: string;
+    unlockedBanner: string;
+    lockedSuggestedPrompts: string[];
+  };
   desktop: {
     portalTag: string;
     heroSubtitle: string;
@@ -225,6 +238,27 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       privateEncryptedNote:
         'IDs are stored in a private encrypted vault and served only via 15-minute signed links.',
     },
+    idGate: {
+      stepBadge: 'Step 1 · ID Registration Required',
+      stepPill: 'Step 1',
+      lockedPill: 'Locked',
+      title: 'Complete ID Registration First to Unlock Apartment Details',
+      description:
+        'Please upload a valid Passport or Emirates ID for all staying guests first. Once your ID is received, your apartment address, check-in instructions, Keyless smart-lock access, Wi-Fi password, parking bay, and building details will unlock immediately.',
+      ctaButton: 'Start ID Registration (Step 1)',
+      modalLockedTitle: 'Apartment Details Locked Until ID Is Received',
+      modalLockedBody:
+        'ID registration must be completed as the very first step before property and apartment details are shared. Once your Passport or Emirates ID is received, this section unlocks automatically.',
+      ocrVerifiedConfirmHint:
+        'ID scan verified! Please review the pre-filled details below and tap "Register Guest ID" to confirm.',
+      unlockedBanner:
+        'ID received! All apartment details, Wi-Fi credentials, check-in directions, and Keyless access are now unlocked.',
+      lockedSuggestedPrompts: [
+        'Which ID documents are accepted for registration?',
+        'How is my Passport or Emirates ID kept private?',
+        'What apartment details unlock once my ID is received?',
+      ],
+    },
     desktop: {
       portalTag: 'Dubai Luxury Guest Portal',
       heroSubtitle:
@@ -293,8 +327,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           'Must be a personal email (Airbnb/Booking.com relay addresses cannot activate Keyless).',
         arrivalLabel: 'Estimated Arrival Time',
         parkingLabel: 'Do you require residential parking?',
-        parkingNotesLabel: 'Parking Bay / Level & Vehicle Notes',
-        parkingNotesPlaceholder: 'e.g. Podium Level P3, Bay B-215 — White SUV',
+        parkingNotesLabel: 'Vehicle & Parking Notes',
+        parkingNotesPlaceholder: 'e.g. White SUV — Plate DXB A 12345',
         saveIntakeButton: 'Save Pre-Arrival Details',
         addGuestTitle: 'Register Guest Passport / Emirates ID',
         uploadLabel: 'Upload Passport or Emirates ID (JPG, PNG, PDF — max 10 MB)',
@@ -427,6 +461,27 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       privateEncryptedNote:
         'تُحفظ وثائق الهوية في مخزن خاص ومشفّر ولا تُعرض إلا عبر روابط موقّتة لمدة 15 دقيقة.',
     },
+    idGate: {
+      stepBadge: 'الخطوة 1 · تسجيل الهوية مطلوب أولاً',
+      stepPill: 'خطوة 1',
+      lockedPill: 'مقفل',
+      title: 'أكمل تسجيل الهوية أولاً لفتح تفاصيل الشقة',
+      description:
+        'يرجى رفع جواز السفر أو الهوية الإماراتية لجميع الضيوف المقيمين كخطوة أولى. بمجرد استلام الهوية، ستُفتح لك فوراً جميع تفاصيل الشقة والعنوان وتعليمات الدخول الذكي (Keyless) وكلمة مرور الواي فاي والمواقف ومرافق المبنى.',
+      ctaButton: 'ابدأ تسجيل الهوية (الخطوة 1)',
+      modalLockedTitle: 'تفاصيل الشقة مقفلة حتى استلام الهوية',
+      modalLockedBody:
+        'يجب إتمام تسجيل الهوية كخطوة أولى قبل مشاركة تفاصيل العقار والشقة. بمجرد استلام جواز السفر أو الهوية الإماراتية، سيُفتح هذا القسم تلقائياً.',
+      ocrVerifiedConfirmHint:
+        'تم التحقق من صورة الهوية! يرجى مراجعة البيانات المعبأة أدناه والضغط على "تسجيل هوية الضيف" للتأكيد.',
+      unlockedBanner:
+        'تم استلام الهوية! جميع تفاصيل الشقة والواي فاي وتعليمات الوصول وتطبيق Keyless مفتوحة الآن.',
+      lockedSuggestedPrompts: [
+        'ما هي وثائق الهوية المقبولة للتسجيل؟',
+        'كيف يتم تأمين وتشفير صورة جواز السفر أو الهوية؟',
+        'ما هي تفاصيل الشقة التي ستُفتح بعد استلام الهوية؟',
+      ],
+    },
     desktop: {
       portalTag: 'بوابة ضيوف دبي الفاخرة',
       heroSubtitle:
@@ -495,8 +550,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           'يجب استخدام بريد إلكتروني شخصي (عناوين التحويل المؤقتة لـ Airbnb/Booking لا تفعل Keyless).',
         arrivalLabel: 'وقت الوصول المتوقع',
         parkingLabel: 'هل تحتاج إلى موقف سيارة؟',
-        parkingNotesLabel: 'ملاحظات الطابق والموقف والسيارة',
-        parkingNotesPlaceholder: 'مثال: طابق البوديوم P3، موقف B-215 — سيارة بيضاء',
+        parkingNotesLabel: 'ملاحظات المركبة والموقف',
+        parkingNotesPlaceholder: 'مثال: سيارة SUV بيضاء — لوحة دبي',
         saveIntakeButton: 'حفظ بيانات ما قبل الوصول',
         addGuestTitle: 'تسجيل جواز السفر أو الهوية الإماراتية للضيف',
         uploadLabel: 'رفع صورة الجواز أو الهوية (JPG, PNG, PDF — حد أقصى 10 ميجابايت)',
@@ -628,6 +683,27 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       privateEncryptedNote:
         'Vos documents sont stockés dans un coffre privé chiffré et accessibles uniquement par liens signés de 15 min.',
     },
+    idGate: {
+      stepBadge: "Étape 1 · Pièce d'identité requise",
+      stepPill: 'Étape 1',
+      lockedPill: 'Verrouillé',
+      title: "Complétez l'enregistrement ID pour débloquer les détails de l'appartement",
+      description:
+        "Veuillez d'abord téléverser le Passeport ou l'Emirates ID de tous les voyageurs. Dès réception de votre pièce d'identité, l'adresse exacte, les instructions d'arrivée, l'accès Keyless, le mot de passe Wi-Fi, le parking et les équipements seront débloqués immédiatement.",
+      ctaButton: "Commencer l'enregistrement ID (Étape 1)",
+      modalLockedTitle: "Détails de l'appartement verrouillés avant réception de l'ID",
+      modalLockedBody:
+        "L'enregistrement d'identité est la toute première étape obligatoire avant l'accès aux informations de la propriété. Dès réception de votre Passeport ou Emirates ID, cette section se débloque automatiquement.",
+      ocrVerifiedConfirmHint:
+        'Document vérifié ! Veuillez relire les champs pré-remplis ci-dessous puis appuyer sur « Enregistrer le voyageur ».',
+      unlockedBanner:
+        "Pièce d'identité reçue ! Tous les détails de l'appartement, le Wi-Fi, l'arrivée et l'accès Keyless sont désormais débloqués.",
+      lockedSuggestedPrompts: [
+        "Quelles pièces d'identité sont acceptées ?",
+        'Comment mon Passeport / Emirates ID est-il protégé ?',
+        "Quelles informations sont débloquées après l'envoi de l'ID ?",
+      ],
+    },
     desktop: {
       portalTag: 'Portail Invité Luxe · Dubaï',
       heroSubtitle:
@@ -696,8 +772,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           "Utilisez un e-mail personnel (les relais Airbnb/Booking ne peuvent pas activer Keyless).",
         arrivalLabel: "Heure d'arrivée estimée",
         parkingLabel: 'Avez-vous besoin du parking résidentiel ?',
-        parkingNotesLabel: 'Notes niveau / place et véhicule',
-        parkingNotesPlaceholder: 'ex. Podium P3, Place B-215 — SUV blanc',
+        parkingNotesLabel: 'Notes véhicule et stationnement',
+        parkingNotesPlaceholder: 'ex. SUV blanc — Plaque DXB A 12345',
         saveIntakeButton: 'Enregistrer les informations',
         addGuestTitle: 'Ajouter un Passeport / Emirates ID',
         uploadLabel: 'Téléverser Passeport ou Emirates ID (JPG, PNG, PDF — 10 Mo max)',
@@ -830,6 +906,27 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       privateEncryptedNote:
         'ID दस्तावेज़ एक निजी एन्क्रिप्टेड स्टोरेज में सुरक्षित हैं और केवल 15-मिनट के साइन लिंक से उपलब्ध हैं।',
     },
+    idGate: {
+      stepBadge: 'चरण 1 · ID पंजीकरण अनिवार्य',
+      stepPill: 'चरण 1',
+      lockedPill: 'लॉक',
+      title: 'अपार्टमेंट विवरण अनलॉक करने के लिए पहले ID पंजीकरण पूरा करें',
+      description:
+        'कृपया सबसे पहले सभी ठहरने वाले अतिथियों का वैध पासपोर्ट या Emirates ID अपलोड करें। आपकी ID प्राप्त होते ही अपार्टमेंट का पता, चेक-इन निर्देश, Keyless स्मार्ट एक्सेस, Wi-Fi पासवर्ड, पार्किंग और बिल्डिंग विवरण तुरंत अनलॉक हो जाएंगे।',
+      ctaButton: 'ID पंजीकरण शुरू करें (चरण 1)',
+      modalLockedTitle: 'ID प्राप्त होने तक अपार्टमेंट विवरण लॉक हैं',
+      modalLockedBody:
+        'प्रॉपर्टी और अपार्टमेंट की जानकारी साझा करने से पहले सबसे पहला कदम ID पंजीकरण पूरा करना है। आपका पासपोर्ट या Emirates ID प्राप्त होते ही यह अनुभाग स्वतः खुल जाएगा।',
+      ocrVerifiedConfirmHint:
+        'ID स्कैन सत्यापित! कृपया नीचे भरे गए विवरण की जाँच करें और पुष्टि करने के लिए "अतिथि ID पंजीकृत करें" दबाएं।',
+      unlockedBanner:
+        'ID प्राप्त हो गई है! अपार्टमेंट के सभी विवरण, Wi-Fi, चेक-इन दिशा-निर्देश और Keyless एक्सेस अब अनलॉक हैं।',
+      lockedSuggestedPrompts: [
+        'पंजीकरण के लिए कौन-से ID दस्तावेज़ स्वीकार्य हैं?',
+        'मेरा पासपोर्ट या Emirates ID कैसे सुरक्षित रखा जाता है?',
+        'ID प्राप्त होने के बाद कौन-से विवरण अनलॉक होते हैं?',
+      ],
+    },
     desktop: {
       portalTag: 'दुबई लक्ज़री गेस्ट पोर्टल',
       heroSubtitle:
@@ -898,8 +995,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           'व्यक्तिगत ईमेल दर्ज करें (Airbnb/Booking रिले ईमेल Keyless सक्रिय नहीं कर सकते)।',
         arrivalLabel: 'अनुमानित आगमन समय',
         parkingLabel: 'क्या आपको रेजिडेंशियल पार्किंग चाहिए?',
-        parkingNotesLabel: 'पार्किंग बे / लेवल और वाहन नोट्स',
-        parkingNotesPlaceholder: 'उदा. Podium P3, Bay B-215 — सफ़ेद SUV',
+        parkingNotesLabel: 'वाहन और पार्किंग नोट्स',
+        parkingNotesPlaceholder: 'उदा. सफ़ेद SUV — प्लेट नंबर DXB A 12345',
         saveIntakeButton: 'प्री-अराइवल विवरण सहेजें',
         addGuestTitle: 'अतिथि पासपोर्ट / Emirates ID पंजीकृत करें',
         uploadLabel: 'पासपोर्ट या Emirates ID अपलोड करें (JPG, PNG, PDF — अधिकतम 10 MB)',

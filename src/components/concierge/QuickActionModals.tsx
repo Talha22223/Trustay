@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  IdCard,
   Loader2,
   Lock,
   MapPin,
@@ -30,6 +31,7 @@ interface QuickActionModalsProps {
   stay: StayBundle;
   authHeaders: Record<string, string>;
   onClose: () => void;
+  onSelectAction: (action: QuickActionId) => void;
   onRefreshStay: () => Promise<void>;
   onAskConcierge: (prompt: string) => Promise<void>;
 }
@@ -50,11 +52,15 @@ export function QuickActionModals({
   stay,
   authHeaders,
   onClose,
+  onSelectAction,
   onRefreshStay,
   onAskConcierge,
 }: QuickActionModalsProps) {
   const t = TRANSLATIONS[language];
   const { booking, unit, guests, intake } = stay;
+  const propertyDetailsUnlocked = Boolean(
+    stay.propertyDetailsUnlocked && intake.isIdRegistrationComplete
+  );
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -70,7 +76,9 @@ export function QuickActionModals({
   );
   const [parkingNotes, setParkingNotes] = useState(
     booking.parkingNotes ??
-      ([unit.parkingLevel, unit.parkingBay].filter(Boolean).join(', ') || '')
+      (propertyDetailsUnlocked
+        ? [unit.parkingLevel, unit.parkingBay].filter(Boolean).join(', ')
+        : '')
   );
   const [guestEmail, setGuestEmail] = useState(booking.guestEmail ?? '');
 
@@ -223,7 +231,7 @@ export function QuickActionModals({
           return;
         }
 
-        setFeedback({ type: 'success', message: t.saved });
+        setFeedback({ type: 'success', message: t.idGate.ocrVerifiedConfirmHint });
         return;
       }
 
@@ -405,8 +413,41 @@ export function QuickActionModals({
             </div>
           )}
 
-          {/* 1. CHECK-IN INFORMATION */}
-          {activeAction === 'checkin' && (
+          {/* HARD GATE FOR ALL APARTMENT / PROPERTY MODALS BEFORE ID IS RECEIVED */}
+          {activeAction !== 'idRegistration' && !propertyDetailsUnlocked && (
+            <div className="space-y-4 rounded-2xl border border-[#DFC06C] bg-gradient-to-b from-[#FFFDF8] to-[#F7EED8] p-5 text-center shadow-xs">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1F1A14] text-[#F5DC92] shadow-sm">
+                <Lock className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#DFC06C] bg-white px-3 py-0.5 text-[11px] font-bold text-[#7A5907]">
+                  {t.idGate.stepBadge} · {intake.completedGuestCount}/
+                  {intake.requiredGuestCount}
+                </span>
+                <h3 className="font-serif text-base font-bold text-[#1F1A14]">
+                  {t.idGate.modalLockedTitle}
+                </h3>
+                <p className="text-xs leading-relaxed text-[#5A4D3F]">
+                  {t.idGate.modalLockedBody}
+                </p>
+              </div>
+              <p className="rounded-xl border border-[#E9DEC9] bg-white/85 px-3 py-2 text-[11px] text-[#5B4D38]">
+                {t.stayMeta.privateEncryptedNote}
+              </p>
+              <button
+                type="button"
+                onClick={() => onSelectAction('idRegistration')}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#C59B27] to-[#B8860B] px-4 py-3 text-xs font-semibold text-white shadow-sm shadow-[#B8860B]/25 transition hover:brightness-105"
+              >
+                <IdCard className="h-4 w-4" aria-hidden="true" />
+                <span>{t.idGate.ctaButton}</span>
+                <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {/* 1. CHECK-IN INFORMATION (Unlocked only after ID registration) */}
+          {activeAction === 'checkin' && propertyDetailsUnlocked && (
             <>
               <div className="rounded-2xl border border-[#E9DEC9] bg-white p-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#8C6D1F]">
@@ -477,13 +518,15 @@ export function QuickActionModals({
             </>
           )}
 
-          {/* 2. ID REGISTRATION & INTAKE */}
+          {/* 2. STEP 1: ID REGISTRATION & INTAKE */}
           {activeAction === 'idRegistration' && (
             <>
               <div className="rounded-2xl border border-[#DFC98E] bg-[#F6ECCE]/55 p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#1F1A14]">
-                    {t.statusLabels[booking.status]}
+                    {intake.isIdRegistrationComplete
+                      ? t.statusLabels[booking.status]
+                      : t.idGate.stepBadge}
                   </span>
                   <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#8C6D1F]">
                     {intake.completedGuestCount}/{intake.requiredGuestCount}{' '}
@@ -496,117 +539,16 @@ export function QuickActionModals({
                 </p>
               </div>
 
-              {intake.isComplete ? (
+              {intake.isIdRegistrationComplete && (
                 <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-medium text-emerald-900">
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                  <span>{t.modals.idRegistration.readyBanner}</span>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-[#E9DEC9] bg-white p-3.5">
-                  <p className="text-xs font-bold text-[#1F1A14]">
-                    {t.modals.idRegistration.missingChecklistTitle}
-                  </p>
-                  <ul className="mt-2 space-y-1 text-[11.5px] text-[#665B4C]">
-                    {intake.missingFields.map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-1.5">
-                        <span className="text-[#B8860B]">•</span>
-                        <span>{item.message}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <span>
+                    {intake.isComplete
+                      ? t.modals.idRegistration.readyBanner
+                      : t.idGate.unlockedBanner}
+                  </span>
                 </div>
               )}
-
-              {/* Pre-arrival core intake fields */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void saveIntakePatch({
-                    estimatedArrivalTime: arrivalTime,
-                    guestEmail,
-                    parkingRequired,
-                    parkingNotes: parkingRequired ? parkingNotes : null,
-                  });
-                }}
-                className="space-y-3 rounded-2xl border border-[#E9DEC9] bg-white p-4"
-              >
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1A14]">
-                    {t.modals.idRegistration.emailLabel}
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    dir="ltr"
-                    value={guestEmail}
-                    onChange={(e) => setGuestEmail(e.target.value)}
-                    placeholder={t.modals.idRegistration.emailPlaceholder}
-                    className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-start text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
-                  />
-                  <p className="mt-1 text-[11px] text-[#665B4C]">
-                    {t.modals.idRegistration.emailHint}
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1A14]">
-                    {t.modals.idRegistration.arrivalLabel}
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={arrivalTime}
-                    onChange={(e) => setArrivalTime(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <span className="block text-xs font-semibold text-[#1F1A14]">
-                    {t.modals.idRegistration.parkingLabel}
-                  </span>
-                  <div className="mt-1.5 grid grid-cols-2 gap-2">
-                    {[true, false].map((val) => (
-                      <button
-                        key={String(val)}
-                        type="button"
-                        onClick={() => setParkingRequired(val)}
-                        className={`rounded-xl border py-2 text-xs font-semibold transition ${
-                          parkingRequired === val
-                            ? 'border-[#B8860B] bg-[#F6ECCE] text-[#1F1A14]'
-                            : 'border-[#E9DEC9] bg-[#FBF8F3] text-[#665B4C]'
-                        }`}
-                      >
-                        {val ? t.yes : t.no}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {parkingRequired && (
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F1A14]">
-                      {t.modals.idRegistration.parkingNotesLabel}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={parkingNotes}
-                      onChange={(e) => setParkingNotes(e.target.value)}
-                      placeholder={t.modals.idRegistration.parkingNotesPlaceholder}
-                      className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
-                    />
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-full rounded-xl bg-gradient-to-b from-[#C59B27] to-[#B8860B] py-2.5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
-                >
-                  {saving ? t.saving : t.modals.idRegistration.saveIntakeButton}
-                </button>
-              </form>
 
               {/* Registered Guests List */}
               {guests.length > 0 && (
@@ -639,16 +581,21 @@ export function QuickActionModals({
                 </div>
               )}
 
-              {/* Add Guest Passport / Emirates ID Form */}
+              {/* VERY FIRST ACTION: Add Guest Passport / Emirates ID Form */}
               {guests.length < booking.numGuests ? (
                 <form
                   onSubmit={handleRegisterGuest}
-                  className="space-y-3 rounded-2xl border border-[#E9DEC9] bg-white p-4"
+                  className="space-y-3 rounded-2xl border border-[#DFC06C] bg-white p-4 shadow-2xs"
                 >
-                  <p className="text-xs font-bold text-[#1F1A14]">
-                    {t.modals.idRegistration.addGuestTitle} ({guests.length + 1}/
-                    {booking.numGuests})
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#1F1A14]">
+                      {t.modals.idRegistration.addGuestTitle} ({guests.length + 1}/
+                      {booking.numGuests})
+                    </p>
+                    <span className="rounded-full bg-[#FEF6DF] px-2 py-0.5 text-[10px] font-bold text-[#7A5907]">
+                      {t.idGate.stepPill}
+                    </span>
+                  </div>
 
                   <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#C59B27] bg-[#FBF8F3] px-4 py-4 text-center transition hover:bg-[#F6ECCE]/40">
                     {uploadingId ? (
@@ -773,11 +720,118 @@ export function QuickActionModals({
                   {t.modals.idRegistration.allGuestsRegistered}
                 </p>
               )}
+
+              {/* Pre-arrival core intake fields (Email for Keyless, Arrival Time, Parking) */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveIntakePatch({
+                    estimatedArrivalTime: arrivalTime,
+                    guestEmail,
+                    parkingRequired,
+                    parkingNotes: parkingRequired ? parkingNotes : null,
+                  });
+                }}
+                className="space-y-3 rounded-2xl border border-[#E9DEC9] bg-white p-4"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F1A14]">
+                    {t.modals.idRegistration.emailLabel}
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    dir="ltr"
+                    value={guestEmail}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                    placeholder={t.modals.idRegistration.emailPlaceholder}
+                    className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-start text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-[#665B4C]">
+                    {t.modals.idRegistration.emailHint}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F1A14]">
+                    {t.modals.idRegistration.arrivalLabel}
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={arrivalTime}
+                    onChange={(e) => setArrivalTime(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <span className="block text-xs font-semibold text-[#1F1A14]">
+                    {t.modals.idRegistration.parkingLabel}
+                  </span>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2">
+                    {[true, false].map((val) => (
+                      <button
+                        key={String(val)}
+                        type="button"
+                        onClick={() => setParkingRequired(val)}
+                        className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                          parkingRequired === val
+                            ? 'border-[#B8860B] bg-[#F6ECCE] text-[#1F1A14]'
+                            : 'border-[#E9DEC9] bg-[#FBF8F3] text-[#665B4C]'
+                        }`}
+                      >
+                        {val ? t.yes : t.no}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {parkingRequired && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1F1A14]">
+                      {t.modals.idRegistration.parkingNotesLabel}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={parkingNotes}
+                      onChange={(e) => setParkingNotes(e.target.value)}
+                      placeholder={t.modals.idRegistration.parkingNotesPlaceholder}
+                      className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="w-full rounded-xl bg-gradient-to-b from-[#C59B27] to-[#B8860B] py-2.5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+                >
+                  {saving ? t.saving : t.modals.idRegistration.saveIntakeButton}
+                </button>
+              </form>
+
+              {!intake.isComplete && (
+                <div className="rounded-2xl border border-[#E9DEC9] bg-white p-3.5">
+                  <p className="text-xs font-bold text-[#1F1A14]">
+                    {t.modals.idRegistration.missingChecklistTitle}
+                  </p>
+                  <ul className="mt-2 space-y-1 text-[11.5px] text-[#665B4C]">
+                    {intake.missingFields.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <span className="text-[#B8860B]">•</span>
+                        <span>{item.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
 
           {/* 3. ACCESS KEYLESS APP */}
-          {activeAction === 'keyless' && (
+          {activeAction === 'keyless' && propertyDetailsUnlocked && (
             <>
               <p className="text-xs text-[#665B4C]">{t.modals.keyless.subtitle}</p>
               <div className="grid grid-cols-1 gap-2">
@@ -856,7 +910,7 @@ export function QuickActionModals({
           )}
 
           {/* 4. WI-FI & CONNECTIVITY (1-TAP COPY) */}
-          {activeAction === 'wifi' && (
+          {activeAction === 'wifi' && propertyDetailsUnlocked && (
             <>
               <div className="space-y-3 rounded-2xl border border-[#E9DEC9] bg-white p-4">
                 <div className="flex items-center justify-between gap-3 rounded-xl bg-[#FBF8F3] p-3">
@@ -915,7 +969,7 @@ export function QuickActionModals({
           )}
 
           {/* 5. PARKING */}
-          {activeAction === 'parking' && (
+          {activeAction === 'parking' && propertyDetailsUnlocked && (
             <>
               {(unit.parkingLevel || unit.parkingBay) && (
                 <div className="rounded-2xl border border-[#DFC98E] bg-[#F6ECCE]/55 p-4">
@@ -997,7 +1051,7 @@ export function QuickActionModals({
           )}
 
           {/* 6. BUILDING FACILITIES */}
-          {activeAction === 'facilities' && (
+          {activeAction === 'facilities' && propertyDetailsUnlocked && (
             <div className="space-y-2.5">
               {Object.entries(unit.facilitiesInfo).map(([key, item]) => {
                 if (!item) return null;
@@ -1025,7 +1079,7 @@ export function QuickActionModals({
           )}
 
           {/* 7. HOUSE RULES */}
-          {activeAction === 'houseRules' && (
+          {activeAction === 'houseRules' && propertyDetailsUnlocked && (
             <>
               <div className="grid grid-cols-2 gap-2">
                 {unit.detUnitCode && (
@@ -1058,7 +1112,7 @@ export function QuickActionModals({
           )}
 
           {/* 8. LOCAL TIPS IN DUBAI */}
-          {activeAction === 'localTips' && (
+          {activeAction === 'localTips' && propertyDetailsUnlocked && (
             <>
               <p className="text-xs text-[#665B4C]">{t.modals.localTips.subtitle}</p>
               <div className="space-y-2.5">
@@ -1095,7 +1149,7 @@ export function QuickActionModals({
           )}
 
           {/* 9. CHECK-OUT INSTRUCTIONS */}
-          {activeAction === 'checkout' && (
+          {activeAction === 'checkout' && propertyDetailsUnlocked && (
             <>
               <div className="rounded-2xl border border-[#DFC98E] bg-[#F6ECCE]/55 p-4">
                 <p className="text-[11px] font-semibold text-[#8C6D1F]">

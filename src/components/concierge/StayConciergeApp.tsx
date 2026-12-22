@@ -9,6 +9,8 @@ import {
   Clock,
   Download,
   FileText,
+  IdCard,
+  Lock,
   MapPin,
   ShieldAlert,
   Sparkles,
@@ -385,6 +387,12 @@ export function StayConciergeApp({
   }, [stay.intake.missingFields]);
 
   const intakePercent = Math.round((intakeChecksCompleted / 4) * 100);
+  const propertyDetailsUnlocked = Boolean(
+    stay.propertyDetailsUnlocked && stay.intake.isIdRegistrationComplete
+  );
+  const activeSuggestedPrompts = propertyDetailsUnlocked
+    ? t.desktop.suggestedPrompts
+    : t.idGate.lockedSuggestedPrompts;
 
   return (
     <div
@@ -399,6 +407,7 @@ export function StayConciergeApp({
           onSelectLanguage={handleSelectLanguage}
           isUpdatingLanguage={updatingLang}
           unitName={stay.unit.name}
+          propertyDetailsUnlocked={propertyDetailsUnlocked}
           reservationCode={stay.booking.reservationCode}
           checkInDate={stay.booking.checkInDate}
           checkOutDate={stay.booking.checkOutDate}
@@ -416,71 +425,107 @@ export function StayConciergeApp({
         <main className="flex flex-1 flex-col gap-3 pb-0 lg:grid lg:min-h-0 lg:grid-cols-12 lg:gap-0 lg:overflow-hidden">
           {/* START SIDEBAR (Desktop) / Flattened via `contents` on Mobile */}
           <aside className="contents lg:col-span-5 lg:flex lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:border-e lg:border-[#E9DEC9] lg:bg-[#FBF8F3] lg:p-5 xl:col-span-4 xl:p-6">
-            {/* Desktop Luxury Property Hero Card */}
-            <div className="hidden overflow-hidden rounded-2xl border border-[#E9DEC9] bg-white shadow-[0_4px_18px_rgba(31,26,20,0.06)] lg:block lg:shrink-0">
-              <div className="relative h-36 w-full overflow-hidden xl:h-40">
-                <Image
-                  src="/images/hero-banner.jpg"
-                  alt={stay.unit.name}
-                  fill
-                  sizes="(min-width: 1024px) 34vw, 1px"
-                  className="object-cover object-center"
-                />
-                <div
-                  className="pointer-events-none absolute inset-0"
-                  style={{
-                    background:
-                      'linear-gradient(180deg, rgba(24,18,12,0.08) 0%, rgba(24,18,12,0.78) 100%)',
-                  }}
-                />
-                <div className="absolute inset-x-4 bottom-3 text-start text-white">
-                  <p className="font-serif text-lg font-bold leading-snug">
-                    {stay.unit.name}
-                  </p>
-                  <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-white/85">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-[#F5DC92]" aria-hidden="true" />
-                    <span className="truncate">{stay.unit.address}</span>
-                  </p>
+            {propertyDetailsUnlocked ? (
+              /* Desktop Luxury Property Hero Card (Unlocked ONLY after ID is received) */
+              <div className="hidden overflow-hidden rounded-2xl border border-[#E9DEC9] bg-white shadow-[0_4px_18px_rgba(31,26,20,0.06)] lg:block lg:shrink-0">
+                <div className="relative h-36 w-full overflow-hidden xl:h-40">
+                  <Image
+                    src="/images/hero-banner.jpg"
+                    alt={stay.unit.name}
+                    fill
+                    sizes="(min-width: 1024px) 34vw, 1px"
+                    className="object-cover object-center"
+                  />
+                  <div
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, rgba(24,18,12,0.08) 0%, rgba(24,18,12,0.78) 100%)',
+                    }}
+                  />
+                  <div className="absolute inset-x-4 bottom-3 text-start text-white">
+                    <p className="font-serif text-lg font-bold leading-snug">
+                      {stay.unit.name}
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-white/85">
+                      <MapPin
+                        className="h-3.5 w-3.5 shrink-0 text-[#F5DC92]"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{stay.unit.address}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 divide-x divide-[#EFE6D6] bg-white px-2 py-2.5 text-center text-[11px] rtl:divide-x-reverse">
+                  <div className="px-2">
+                    <p className="text-[10px] font-medium text-[#8E816F]">
+                      {t.stayMeta.checkInFrom}
+                    </p>
+                    <p className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#1F1A14]">
+                      <Clock className="h-3 w-3 text-[#B8860B]" aria-hidden="true" />
+                      <span>{stay.unit.checkInTime}</span>
+                    </p>
+                  </div>
+                  <div className="px-2">
+                    <p className="text-[10px] font-medium text-[#8E816F]">
+                      {t.stayMeta.checkOutBy}
+                    </p>
+                    <p className="mt-0.5 font-semibold text-[#1F1A14]">
+                      {stay.unit.checkOutTime}
+                    </p>
+                  </div>
+                  <div className="px-2">
+                    <p className="text-[10px] font-medium text-[#8E816F]">
+                      {t.stayMeta.guestsRegistered}
+                    </p>
+                    <p className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#1F1A14]">
+                      <Users className="h-3 w-3 text-[#B8860B]" aria-hidden="true" />
+                      <span>
+                        {stay.intake.completedGuestCount}/{stay.intake.requiredGuestCount}
+                      </span>
+                    </p>
+                  </div>
                 </div>
               </div>
-
-              <div className="grid grid-cols-3 divide-x divide-[#EFE6D6] bg-white px-2 py-2.5 text-center text-[11px] rtl:divide-x-reverse">
-                <div className="px-2">
-                  <p className="text-[10px] font-medium text-[#8E816F]">
-                    {t.stayMeta.checkInFrom}
-                  </p>
-                  <p className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#1F1A14]">
-                    <Clock className="h-3 w-3 text-[#B8860B]" aria-hidden="true" />
-                    <span>{stay.unit.checkInTime}</span>
-                  </p>
-                </div>
-                <div className="px-2">
-                  <p className="text-[10px] font-medium text-[#8E816F]">
-                    {t.stayMeta.checkOutBy}
-                  </p>
-                  <p className="mt-0.5 font-semibold text-[#1F1A14]">
-                    {stay.unit.checkOutTime}
-                  </p>
-                </div>
-                <div className="px-2">
-                  <p className="text-[10px] font-medium text-[#8E816F]">
-                    {t.stayMeta.guestsRegistered}
-                  </p>
-                  <p className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#1F1A14]">
+            ) : (
+              /* Desktop Step 1 Mandatory ID Registration Gate Card (Shown BEFORE any property details) */
+              <div className="hidden rounded-2xl border border-[#DFC06C] bg-gradient-to-b from-[#FFFDF8] to-[#F7EED8] p-4 text-start shadow-[0_6px_20px_rgba(184,134,11,0.12)] lg:block lg:shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1F1A14] px-2.5 py-1 text-[10.5px] font-bold text-[#F5DC92]">
+                    <IdCard className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t.idGate.stepBadge}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#DFC06C] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#7A5907]">
                     <Users className="h-3 w-3 text-[#B8860B]" aria-hidden="true" />
                     <span>
                       {stay.intake.completedGuestCount}/{stay.intake.requiredGuestCount}
                     </span>
-                  </p>
+                  </span>
                 </div>
+                <p className="mt-3 font-serif text-base font-bold leading-snug text-[#1F1A14]">
+                  {t.idGate.title}
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#5A4D3F]">
+                  {t.idGate.description}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveAction('idRegistration')}
+                  className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#C59B27] to-[#B8860B] px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-[#B8860B]/25 transition hover:brightness-105"
+                >
+                  <span>{t.idGate.ctaButton}</span>
+                  <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                </button>
               </div>
-            </div>
+            )}
 
-            {/* SINGLE 3x3 Interactive Quick-Action Grid */}
+            {/* SINGLE 3x3 Interactive Quick-Action Grid (Step 1: ID Registration First) */}
             <div className="order-2 lg:order-none lg:shrink-0">
               <QuickActionGrid
                 language={language}
                 intake={stay.intake}
+                propertyDetailsUnlocked={propertyDetailsUnlocked}
                 onSelectAction={(action) => setActiveAction(action)}
                 className="lg:gap-3 lg:px-0 lg:py-0"
               />
@@ -542,10 +587,19 @@ export function StayConciergeApp({
                   {t.desktop.conciergeOnlineLabel}
                 </span>
               </div>
-              {stay.unit.detUnitCode && (
+              {propertyDetailsUnlocked && stay.unit.detUnitCode ? (
                 <span className="rounded-full border border-[#E9DEC9] bg-[#FBF8F3] px-2.5 py-0.5 font-mono text-[11px] text-[#665B4C]">
                   DET · {stay.unit.detUnitCode}
                 </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveAction('idRegistration')}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#DFC06C] bg-[#FEF6DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#7A5907] transition hover:bg-[#F6ECCE]"
+                >
+                  <Lock className="h-3 w-3 text-[#B8860B]" aria-hidden="true" />
+                  <span>{t.idGate.stepBadge}</span>
+                </button>
               )}
             </div>
 
@@ -604,6 +658,40 @@ export function StayConciergeApp({
                   </div>
                 </section>
 
+                {/* Mobile & Chat-Inline Step 1 Mandatory ID Registration Banner (Shown when ID is not yet completed) */}
+                {!propertyDetailsUnlocked && (
+                  <section
+                    aria-label="Step 1 ID Registration Required"
+                    className="order-1 mx-4 rounded-2xl border border-[#DFC06C] bg-gradient-to-b from-[#FFFDF8] to-[#F7EED8] p-3.5 text-start shadow-[0_4px_16px_rgba(184,134,11,0.1)] lg:order-none lg:mx-0 lg:ms-14 lg:max-w-[85%] lg:p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1F1A14] px-2.5 py-0.5 text-[10.5px] font-bold text-[#F5DC92]">
+                        <Lock className="h-3 w-3" aria-hidden="true" />
+                        <span>{t.idGate.stepBadge}</span>
+                      </span>
+                      <span className="rounded-full border border-[#DFC06C] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#7A5907]">
+                        {stay.intake.completedGuestCount}/{stay.intake.requiredGuestCount}{' '}
+                        {t.stayMeta.guestsRegistered}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-[13px] font-bold text-[#1F1A14] lg:text-sm">
+                      {t.idGate.title}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#5A4D3F]">
+                      {t.idGate.description}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveAction('idRegistration')}
+                      className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#C59B27] to-[#B8860B] px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-[#B8860B]/25 transition hover:brightness-105 sm:w-auto"
+                    >
+                      <IdCard className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{t.idGate.ctaButton}</span>
+                      <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    </button>
+                  </section>
+                )}
+
                 {/* Desktop Starter Prompt Chips (shown when chat is fresh so wide canvas feels alive) */}
                 {stay.messages.length === 0 && !streamingReply && (
                   <div className="hidden ps-14 lg:block">
@@ -612,7 +700,7 @@ export function StayConciergeApp({
                       <span>{t.desktop.suggestedQuestionsLabel}</span>
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {t.desktop.suggestedPrompts.map((prompt) => (
+                      {activeSuggestedPrompts.map((prompt) => (
                         <button
                           key={prompt}
                           type="button"
@@ -759,6 +847,7 @@ export function StayConciergeApp({
           stay={stay}
           authHeaders={authHeaders}
           onClose={() => setActiveAction(null)}
+          onSelectAction={(action) => setActiveAction(action)}
           onRefreshStay={refreshStay}
           onAskConcierge={handleSendMessage}
         />

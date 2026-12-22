@@ -108,6 +108,90 @@ export function buildUnitScopedKnowledgeBase(params: {
 }): RagChunk[] {
   const { unit, booking, intake } = params;
 
+  const missingSummary =
+    intake.missingFields.length > 0
+      ? intake.missingFields.map((m) => m.message).join('; ')
+      : 'All pre-arrival intake requirements are complete.';
+
+  if (!intake.isIdRegistrationComplete) {
+    const lockedNotice = `LOCKED BEFORE ID REGISTRATION: Guest ID registration (${intake.completedGuestCount}/${intake.requiredGuestCount} guest IDs received) must be completed as Step 1 before any property or apartment details can be shared. Direct the guest to open the "ID (Registration)" card and upload Passport or Emirates ID for all staying guests; once ID is received, apartment details unlock immediately.`;
+
+    return [
+      {
+        id: `${unit.id}:wifi`,
+        unitId: unit.id,
+        topic: 'wifi',
+        title: 'Wi-Fi & Connectivity (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.wifi,
+      },
+      {
+        id: `${unit.id}:parking`,
+        unitId: unit.id,
+        topic: 'parking',
+        title: 'Parking Access (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.parking,
+      },
+      {
+        id: `${unit.id}:facilities`,
+        unitId: unit.id,
+        topic: 'facilities',
+        title: 'Building Facilities (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.facilities,
+      },
+      {
+        id: `${unit.id}:house_rules`,
+        unitId: unit.id,
+        topic: 'house_rules',
+        title: 'House Rules (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.house_rules,
+      },
+      {
+        id: `${unit.id}:local_tips`,
+        unitId: unit.id,
+        topic: 'local_tips',
+        title: 'Local Tips in Dubai (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.local_tips,
+      },
+      {
+        id: `${unit.id}:checkout`,
+        unitId: unit.id,
+        topic: 'checkout',
+        title: 'Check-out Instructions (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.checkout,
+      },
+      {
+        id: `${unit.id}:checkin`,
+        unitId: unit.id,
+        topic: 'checkin',
+        title: 'Check-in Information & Address (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.checkin,
+      },
+      {
+        id: `${unit.id}:keyless`,
+        unitId: unit.id,
+        topic: 'keyless',
+        title: 'Keyless Apartment Access (Locked Until ID Received)',
+        content: lockedNotice,
+        keywords: TOPIC_KEYWORDS.keyless,
+      },
+      {
+        id: `${unit.id}:intake`,
+        unitId: unit.id,
+        topic: 'intake',
+        title: 'Step 1: Mandatory Pre-Arrival ID Registration',
+        content: `Reservation ${booking.reservationCode} (${booking.checkInDate} to ${booking.checkOutDate}, ${booking.numGuests} guest(s)). Step 1 ID Registration is required before unlocking apartment details. Guests registered: ${intake.completedGuestCount}/${intake.requiredGuestCount}. Accepted documents: valid Passport or Emirates ID (JPG, PNG, or PDF up to 10 MB, stored in a private encrypted vault and served only via 15-minute signed links). Remaining items: ${missingSummary}`,
+        keywords: TOPIC_KEYWORDS.intake,
+      },
+    ];
+  }
+
   const facilitiesLines = Object.values(unit.facilitiesInfo)
     .filter(Boolean)
     .map((f) => `${f!.name} (${f!.floor}, ${f!.hours}): ${f!.rules}`)
@@ -116,11 +200,6 @@ export function buildUnitScopedKnowledgeBase(params: {
   const localTipsLines = unit.localTips
     .map((t) => `[${t.category}] ${t.name} (${t.distance}): ${t.note}`)
     .join('\n');
-
-  const missingSummary =
-    intake.missingFields.length > 0
-      ? intake.missingFields.map((m) => m.message).join('; ')
-      : 'All pre-arrival intake requirements are complete.';
 
   return [
     {

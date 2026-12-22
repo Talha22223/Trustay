@@ -77,22 +77,55 @@ export function analyzeConciergeTurn(ctx: ConciergeReplyContext): ConciergeAnaly
     .map((chunk, i) => `[${i + 1}] ${chunk.title}:\n${chunk.content}`)
     .join('\n\n');
 
-  const systemPrompt = [
-    'You are the TruStay AI Guest Concierge (Powered by AL Bayan AI) for TruStay Vacation Home Rentals in Dubai.',
-    `Default response language: ${LANGUAGE_LABELS[ctx.language]}. If the guest writes in another language or script (such as Roman Urdu/Hinglish, Arabic, French, or Hindi), understand them naturally and reply warmly and helpfully.`,
-    'Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.',
-    'Write in clean, natural plain text without raw Markdown **asterisks** or # headings.',
-    'Answer conversational greetings and general stay questions warmly and concisely, grounded strictly in the residence facts below. Never invent Wi-Fi passwords, door codes, fees, or building policies.',
-    'If the guest asks about a unit-specific issue not covered below, let them know politely and offer to alert TruStay Operations.',
-    '',
-    `UNIT: ${ctx.unit.name} (${ctx.unit.address}, DET: ${ctx.unit.detUnitCode ?? 'N/A'})`,
-    `RESERVATION: ${ctx.booking.reservationCode} (${ctx.booking.checkInDate} to ${ctx.booking.checkOutDate}, status=${ctx.booking.status}, guests registered=${ctx.intake.completedGuestCount}/${ctx.intake.requiredGuestCount})`,
-    '',
-    'UNIT-SCOPED KNOWLEDGE BASE:',
-    retrievedContextBlock,
-  ].join('\n');
+  const systemPrompt = ctx.intake.isIdRegistrationComplete
+    ? [
+        'You are the TruStay AI Guest Concierge (Powered by AL Bayan AI) for TruStay Vacation Home Rentals in Dubai.',
+        `Default response language: ${LANGUAGE_LABELS[ctx.language]}. If the guest writes in another language or script (such as Roman Urdu/Hinglish, Arabic, French, or Hindi), understand them naturally and reply warmly and helpfully.`,
+        'Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.',
+        'Write in clean, natural plain text without raw Markdown **asterisks** or # headings.',
+        'Answer conversational greetings and general stay questions warmly and concisely, grounded strictly in the residence facts below. Never invent Wi-Fi passwords, door codes, fees, or building policies.',
+        'If the guest asks about a unit-specific issue not covered below, let them know politely and offer to alert TruStay Operations.',
+        '',
+        `UNIT: ${ctx.unit.name} (${ctx.unit.address}, DET: ${ctx.unit.detUnitCode ?? 'N/A'})`,
+        `RESERVATION: ${ctx.booking.reservationCode} (${ctx.booking.checkInDate} to ${ctx.booking.checkOutDate}, status=${ctx.booking.status}, guests registered=${ctx.intake.completedGuestCount}/${ctx.intake.requiredGuestCount})`,
+        '',
+        'UNIT-SCOPED KNOWLEDGE BASE:',
+        retrievedContextBlock,
+      ].join('\n')
+    : [
+        'You are the TruStay AI Guest Concierge (Powered by AL Bayan AI) for TruStay Vacation Home Rentals in Dubai.',
+        `Default response language: ${LANGUAGE_LABELS[ctx.language]}. If the guest writes in another language or script (such as Roman Urdu/Hinglish, Arabic, French, or Hindi), understand them naturally and reply warmly and helpfully.`,
+        'Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.',
+        'Write in clean, natural plain text without raw Markdown **asterisks** or # headings.',
+        `MANDATORY STEP-1 ID GATE: Guest ID registration is NOT complete yet (${ctx.intake.completedGuestCount}/${ctx.intake.requiredGuestCount} guest IDs received for Reservation ${ctx.booking.reservationCode}).`,
+        'STRICT SECURITY RULE: You MUST NOT share, guess, or invent ANY apartment or property details — including unit number, building name, address, directions, Wi-Fi network/password, Keyless smart-lock links, parking bay/level, pool/gym facilities, house rules, or check-out instructions — until ID registration is completed.',
+        'Politely explain that ID registration (uploading a valid Passport or Emirates ID for all staying guests in the Step 1: ID Registration card) is required first, and reassure the guest that as soon as their ID is received, all apartment details, check-in instructions, Wi-Fi credentials, and Keyless access unlock automatically.',
+        'You may answer questions about how to upload their Passport or Emirates ID and reassure them that IDs are stored in a private encrypted vault served only via 15-minute signed links.',
+      ].join('\n');
 
   return { rag, handoff, systemPrompt };
+}
+
+export function buildIdRegistrationGateReply(
+  language: Language,
+  completedGuestCount: number,
+  requiredGuestCount: number
+): string {
+  const count = `${completedGuestCount}/${requiredGuestCount}`;
+
+  if (language === 'ar') {
+    return `يرجى إكمال الخطوة الأولى (تسجيل الهوية — تم استلام ${count} من الضيوف) أولاً عبر فتح بطاقة "تسجيل الهوية" ورفع صورة جواز السفر أو الهوية الإماراتية. بمجرد استلام الهوية، ستُفتح لك تلقائياً جميع تفاصيل الشقة والعنوان وتعليمات الدخول الذكي (Keyless) والواي فاي ومواقف السيارات ومرافق المبنى.`;
+  }
+
+  if (language === 'fr') {
+    return `Veuillez d'abord compléter l'Étape 1 — Pièce d'identité (${count} voyageur(s) enregistré(s)) en téléversant votre Passeport ou Emirates ID dans la carte « Pièce d'identité ». Dès réception de votre pièce d'identité, tous les détails de l'appartement (adresse, arrivée, accès Keyless, Wi-Fi, parking et équipements) seront débloqués immédiatement.`;
+  }
+
+  if (language === 'hi') {
+    return `कृपया पहले चरण 1 — ID पंजीकरण (${count} अतिथि पंजीकृत) पूरा करें। "ID पंजीकरण" कार्ड खोलकर अपना पासपोर्ट या Emirates ID अपलोड करें। आपकी ID प्राप्त होते ही अपार्टमेंट का पता, चेक-इन विवरण, Keyless एक्सेस, Wi-Fi पासवर्ड और बिल्डिंग की सभी जानकारी तुरंत अनलॉक हो जाएगी।`;
+  }
+
+  return `Please complete Step 1: ID (Registration) first (${count} guest ID(s) received) by opening the ID (Registration) card and uploading a valid Passport or Emirates ID. As soon as your ID is received, all apartment details — including your unit address, check-in instructions, Keyless smart-lock access, Wi-Fi password, parking bay, and building facilities — will unlock automatically.`;
 }
 
 export function buildGroundedRagResponse(
@@ -106,7 +139,10 @@ export function buildGroundedRagResponse(
   // If emergency / human handoff / low confidence triggered, lead with localized escalation notice
   if (analysis.handoff.triggered) {
     const notice = buildHandoffGuestNotice(lang, analysis.handoff.reasons);
-    if (analysis.handoff.reasons.includes('lockout')) {
+    if (
+      analysis.handoff.reasons.includes('lockout') &&
+      ctx.intake.isIdRegistrationComplete
+    ) {
       const tip =
         lang === 'ar'
           ? `\n\nفي هذه الأثناء، تأكد من تفعيل البلوتوث وتسجيل الدخول في تطبيق Keyless ببريدك (${b.guestEmail ?? 'البريد المسجل'}) والضغط على لوحة القفل لتنشيطها.`
@@ -114,6 +150,14 @@ export function buildGroundedRagResponse(
       return `${notice}${tip}`;
     }
     return notice;
+  }
+
+  if (!ctx.intake.isIdRegistrationComplete) {
+    return buildIdRegistrationGateReply(
+      lang,
+      ctx.intake.completedGuestCount,
+      ctx.intake.requiredGuestCount
+    );
   }
 
   const topTopic = analysis.rag.topMatches[0]?.chunk.topic;

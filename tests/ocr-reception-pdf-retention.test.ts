@@ -514,6 +514,38 @@ describe('Phase 2 Integration: OCR Gate, Idempotent Reception Emailer, Puppeteer
     // Run real Puppeteer Chrome PDF rendering when Chromium/Chrome/Edge is available on host
     expect(resolveChromiumExecutablePath()).toBeTruthy();
 
+    // Guest cannot generate/access booking PDFs containing apartment address BEFORE ID registration
+    const blockedPdfRes = await generatePdf(
+      new Request(`http://localhost:3000/api/bookings/${created.booking.id}/pdfs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...stayAuth },
+        body: JSON.stringify({
+          docType: 'agreement_and_invoice',
+          deliverInChat: true,
+        }),
+      }),
+      { params: Promise.resolve({ id: created.booking.id }) }
+    );
+    expect(blockedPdfRes.status).toBe(403);
+    expect(
+      ((await blockedPdfRes.json()) as { error: { code: string } }).error.code
+    ).toBe(ERROR_CODES.ID_REGISTRATION_REQUIRED);
+
+    // Complete guest ID registration first (1/1 verified ID) -> unlocks PDF access for guest
+    const idForm = new FormData();
+    idForm.append(
+      'file',
+      new File([VALID_JPEG_BYTES], 'passport.jpg', { type: 'image/jpeg' })
+    );
+    const idOcrRes = await runOcrEndpoint(
+      new Request(
+        `http://localhost:3000/api/bookings/${created.booking.id}/documents/ocr`,
+        { method: 'POST', headers: stayAuth, body: idForm }
+      ),
+      { params: Promise.resolve({ id: created.booking.id }) }
+    );
+    expect(idOcrRes.status).toBe(200);
+
     const pdfRes = await generatePdf(
       new Request(`http://localhost:3000/api/bookings/${created.booking.id}/pdfs`, {
         method: 'POST',

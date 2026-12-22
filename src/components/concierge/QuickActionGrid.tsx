@@ -3,9 +3,11 @@
 import {
   CalendarCheck,
   Car,
+  CheckCircle2,
   ClipboardList,
   IdCard,
   KeyRound,
+  Lock,
   LogOut,
   MapPin,
   Waves,
@@ -28,6 +30,7 @@ export type QuickActionId =
 interface QuickActionGridProps {
   language: Language;
   intake: IntakeEvaluation;
+  propertyDetailsUnlocked: boolean;
   onSelectAction: (action: QuickActionId) => void;
   className?: string;
 }
@@ -36,8 +39,8 @@ const ACTION_CONFIG: ReadonlyArray<{
   id: QuickActionId;
   Icon: typeof CalendarCheck;
 }> = [
-  { id: 'checkin', Icon: CalendarCheck },
   { id: 'idRegistration', Icon: IdCard },
+  { id: 'checkin', Icon: CalendarCheck },
   { id: 'keyless', Icon: KeyRound },
   { id: 'wifi', Icon: Wifi },
   { id: 'parking', Icon: Car },
@@ -50,6 +53,7 @@ const ACTION_CONFIG: ReadonlyArray<{
 export function QuickActionGrid({
   language,
   intake,
+  propertyDetailsUnlocked,
   onSelectAction,
   className = '',
 }: QuickActionGridProps) {
@@ -61,28 +65,58 @@ export function QuickActionGrid({
       className={`grid grid-cols-3 gap-2.5 px-4 py-2 ${className}`}
     >
       {ACTION_CONFIG.map(({ id, Icon }) => {
-        const showIntakeBadge = id === 'idRegistration';
-        const intakeDone = intake.isComplete;
+        const isIdCard = id === 'idRegistration';
+        const isLocked = !isIdCard && !propertyDetailsUnlocked;
+        const idDone = intake.isIdRegistrationComplete;
 
         return (
           <button
             key={id}
             type="button"
             onClick={() => onSelectAction(id)}
-            className="group relative flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border border-[#EFE6D6] bg-white/95 px-2 py-3 text-center shadow-[0_2px_10px_rgba(31,26,20,0.05)] transition duration-150 hover:border-[#C59B27] hover:shadow-[0_4px_14px_rgba(184,134,11,0.14)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B8860B]"
+            data-locked={isLocked ? 'true' : 'false'}
+            className={`group relative flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3 text-center transition duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B8860B] ${
+              isIdCard && !propertyDetailsUnlocked
+                ? 'border-[#C59B27] bg-white ring-2 ring-[#C59B27]/25 shadow-[0_6px_18px_rgba(184,134,11,0.16)] hover:brightness-[1.01]'
+                : isLocked
+                  ? 'border-[#EAE1D0] bg-[#F7F2E9]/90 opacity-85 shadow-none hover:border-[#D7C49E]'
+                  : 'border-[#EFE6D6] bg-white/95 shadow-[0_2px_10px_rgba(31,26,20,0.05)] hover:border-[#C59B27] hover:shadow-[0_4px_14px_rgba(184,134,11,0.14)]'
+            }`}
           >
-            {showIntakeBadge && (
-              <span
-                className={`absolute top-2 end-2 h-2 w-2 rounded-full ${
-                  intakeDone ? 'bg-emerald-600' : 'bg-[#C59B27]'
-                }`}
+            {isIdCard && !idDone && (
+              <span className="absolute top-1.5 end-1.5 rounded-full bg-gradient-to-b from-[#C59B27] to-[#B8860B] px-1.5 py-0.5 text-[9px] font-bold text-white shadow-2xs">
+                {t.idGate.stepPill}
+              </span>
+            )}
+            {isIdCard && idDone && (
+              <CheckCircle2
+                className="absolute top-2 end-2 h-3.5 w-3.5 text-emerald-600"
                 aria-hidden="true"
               />
             )}
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FBF8F3] text-[#B8860B] transition group-hover:bg-[#F6ECCE] group-hover:text-[#986D05]">
+            {isLocked && (
+              <span
+                title={t.idGate.lockedPill}
+                className="absolute top-2 end-2 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#EFE6D6] text-[#8E7C60]"
+                aria-hidden="true"
+              >
+                <Lock className="h-2.5 w-2.5" />
+              </span>
+            )}
+            <span
+              className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                isLocked
+                  ? 'bg-[#EFE8DB] text-[#9A8B74]'
+                  : 'bg-[#FBF8F3] text-[#B8860B] group-hover:bg-[#F6ECCE] group-hover:text-[#986D05]'
+              }`}
+            >
               <Icon className="h-6 w-6 stroke-[1.75]" aria-hidden="true" />
             </span>
-            <span className="line-clamp-3 text-[11.5px] font-semibold leading-tight text-[#1F1A14]">
+            <span
+              className={`line-clamp-3 text-[11.5px] font-semibold leading-tight ${
+                isLocked ? 'text-[#6D6150]' : 'text-[#1F1A14]'
+              }`}
+            >
               {t.actions[id]}
             </span>
           </button>
