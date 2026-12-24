@@ -206,10 +206,13 @@ export class OpsWebhookService {
     guestMessage?: string;
     reasons?: string[];
     includeKeylessCard?: boolean;
+    recipientWhatsappOverride?: string | null;
     requestId?: string | null;
   }): Promise<OpsAlertRecord> {
     const env = getEnv();
     const settings = await this.repo.getAdminSettings();
+    const targetWhatsappNumber =
+      params.recipientWhatsappOverride || settings.opsWhatsappNumber || null;
     const keylessCard = params.includeKeylessCard
       ? buildKeylessOpsCard(params.booking, params.unit)
       : undefined;
@@ -270,7 +273,7 @@ export class OpsWebhookService {
       try {
         const waRelayBody = {
           channel: 'whatsapp',
-          to: settings.opsWhatsappNumber ?? null,
+          to: targetWhatsappNumber,
           alertType: params.alertType,
           severity: params.severity,
           reservationCode: params.booking.reservationCode,
@@ -295,11 +298,11 @@ export class OpsWebhookService {
     } else if (
       env.WHATSAPP_PHONE_NUMBER_ID &&
       env.WHATSAPP_ACCESS_TOKEN &&
-      settings.opsWhatsappNumber
+      targetWhatsappNumber
     ) {
       channelsAttempted.push('whatsapp_cloud_api');
       try {
-        const toDigits = settings.opsWhatsappNumber.replace(/[^\d]/g, '');
+        const toDigits = targetWhatsappNumber.replace(/[^\d]/g, '');
         const res = await this.httpClient.postJson({
           url: `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${encodeURIComponent(
             env.WHATSAPP_PHONE_NUMBER_ID

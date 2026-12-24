@@ -95,7 +95,8 @@ export function getStayService(): StayService {
     getOcrProvider(),
     getReceptionEmailService(),
     getBookingPdfService(),
-    getOpsWebhookService()
+    getOpsWebhookService(),
+    getEmailTransport()
   );
 }
 

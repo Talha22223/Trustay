@@ -476,9 +476,9 @@ describe('Real-World Full-Stack Playwright + PostgreSQL 18 QA Acceptance Harness
     await page.waitForFunction(() => document.documentElement.dir === 'rtl');
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('ar');
 
-    // Step 4: 3x3 Quick-Action Grid — ID Registration is Step 1 (#1 card) and Wi-Fi / apartment details are LOCKED before ID is received
+    // Step 4: Quick Actions Grid — ID Registration is Step 1 (#1 card), 9 square cards + Maintenance Request = 10 buttons, and Wi-Fi / apartment details are LOCKED before ID is received
     const gridButtons = page.locator('section[aria-label="Quick Actions"] button');
-    expect(await gridButtons.count()).toBe(9);
+    expect(await gridButtons.count()).toBe(10);
     expect(await gridButtons.first().textContent()).toContain('تسجيل الهوية');
 
     await page.getByRole('button', { name: 'الواي فاي والاتصال' }).click();
@@ -554,11 +554,20 @@ describe('Real-World Full-Stack Playwright + PostgreSQL 18 QA Acceptance Harness
     expect(goodOcrJson.booking.status).toBe('ready_for_reception');
     expect(goodOcrJson.receptionDispatch.action).toBe('draft_created');
 
-    // Step 6b: Immediately after ID is received, reload guest portal and verify apartment details & Wi-Fi unlock!
+    // Step 6b: Immediately after ID is received, reload guest portal and verify apartment details, Wi-Fi, and Maintenance Request unlock!
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'الواي فاي والاتصال' }).click();
     await page.getByText('TruStay-PriveB-2215').waitFor({ state: 'visible' });
     await page.getByText('PriveBay2215!Stay').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'إغلاق' }).click();
+
+    // Submit a Maintenance Request in Arabic UI -> routed directly to Maintenance Dept (email + Admin Portal)
+    await page.getByRole('button', { name: /طلب صيانة/ }).click();
+    await page
+      .locator('textarea')
+      .fill('مكيف غرفة المعيشة يحتاج إلى صيانة عاجلة');
+    await page.getByRole('button', { name: 'إرسال إلى قسم الصيانة' }).click();
+    await page.getByText(/MT-/).first().waitFor({ state: 'visible', timeout: 15_000 });
     await page.getByRole('button', { name: 'إغلاق' }).click();
 
     // Step 7: Admin Portal in Real Chrome -> Filter ready_for_reception -> Side-by-Side Verify & Approve Reception Email -> Generate Puppeteer PDF -> Mark Keyless Added
@@ -584,12 +593,24 @@ describe('Real-World Full-Stack Playwright + PostgreSQL 18 QA Acceptance Harness
       .getByText(/dispatched reception email/i)
       .waitFor({ state: 'visible', timeout: 15_000 });
 
-    expect(smtpServer.capturedEmails.length).toBe(1);
-    const rawSmtpEmail = smtpServer.capturedEmails[0]!;
-    expect(rawSmtpEmail).toContain('Ahmed Zaki Alawi');
-    expect(rawSmtpEmail).toContain('2215 Damac Maison Prive B');
-    expect(rawSmtpEmail).toContain('N. of nights: 4');
-    expect(rawSmtpEmail).toContain('Ahmed_Zaki_Alawi_passport.jpg');
+    expect(smtpServer.capturedEmails.length).toBeGreaterThanOrEqual(2);
+    const rawSmtpEmail = smtpServer.capturedEmails.find((e) =>
+      e.includes('Ahmed_Zaki_Alawi_passport.jpg')
+    );
+    expect(rawSmtpEmail).toBeDefined();
+    expect(rawSmtpEmail!).toContain('Ahmed Zaki Alawi');
+    expect(rawSmtpEmail!).toContain('2215 Damac Maison Prive B');
+    expect(rawSmtpEmail!).toContain('N. of nights: 4');
+    expect(rawSmtpEmail!).toContain('Ahmed_Zaki_Alawi_passport.jpg');
+
+    // Verify Maintenance Request arrived in Maintenance Dept tab and mark Resolved
+    await adminPage.getByRole('button', { name: /Maintenance Dept/i }).click();
+    await adminPage.getByText(/MT-/).first().waitFor({ state: 'visible' });
+    await adminPage.getByRole('button', { name: 'Mark Resolved' }).click();
+    await adminPage
+      .getByText(/Updated MT-.*to "resolved"/i)
+      .waitFor({ state: 'visible' });
+    await adminPage.getByRole('button', { name: /Bookings Pipeline/i }).click();
 
     // Generate real Puppeteer Booking Agreement & Tax Invoice PDF
     await adminPage.getByRole('button', { name: 'Generate PDF' }).click();

@@ -12,6 +12,7 @@ export type RbacPermission =
   | 'ops:reception:approve'
   | 'ops:keyless:mark'
   | 'ops:pdf:generate'
+  | 'ops:maintenance:manage'
   | 'cms:units:read'
   | 'cms:units:write'
   | 'det:read'
@@ -36,6 +37,7 @@ const ROLE_PERMISSIONS: Record<RbacRole, readonly RbacPermission[]> = {
     'ops:reception:approve',
     'ops:keyless:mark',
     'ops:pdf:generate',
+    'ops:maintenance:manage',
     'cms:units:read',
     'cms:units:write',
     'det:read',
@@ -52,6 +54,7 @@ const ROLE_PERMISSIONS: Record<RbacRole, readonly RbacPermission[]> = {
     'ops:reception:approve',
     'ops:keyless:mark',
     'ops:pdf:generate',
+    'ops:maintenance:manage',
     'cms:units:read',
     'cms:units:write',
     'det:read',

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import QRCode from 'qrcode';
 import { getEnv } from '@/server/config/env';
 import type {
@@ -30,6 +31,10 @@ import {
   streamConciergeTokens,
   type ConciergeAnalysis,
 } from '@/server/services/concierge-service';
+import type {
+  EmailAttachmentPayload,
+  EmailTransport,
+} from '@/server/services/email-transport';
 import {
   evaluateOcrValidationGate,
   type OcrGateFlag,
@@ -61,6 +66,7 @@ import {
   type AllowedUploadMimeType,
 } from '@/server/validation/schemas';
 import type {
+  AdminMaintenanceRequestView,
   AdminSettingsRecord,
   BookingDocumentType,
   BookingRecord,
@@ -72,6 +78,10 @@ import type {
   IntakeEvaluation,
   KeylessOpsCard,
   Language,
+  MaintenanceCategory,
+  MaintenancePriority,
+  MaintenanceRequestRecord,
+  MaintenanceStatus,
   MessageAttachment,
   MessageRecord,
   OcrStatus,
@@ -223,7 +233,8 @@ export class StayService {
     private readonly ocrProvider: OcrProvider,
     private readonly receptionEmailService: ReceptionEmailService,
     private readonly pdfService: BookingPdfService,
-    private readonly opsWebhookService: OpsWebhookService
+    private readonly opsWebhookService: OpsWebhookService,
+    private readonly emailTransport?: EmailTransport
   ) {}
 
   async createBookingWithQr(
@@ -2326,6 +2337,313 @@ export class StayService {
     return this.repo.listOpsAlerts(limit);
   }
 
+  async listBookingMaintenanceRequests(
+    bookingIdOrCode: string,
+    creds: StayAuthCredentials
+  ): Promise<MaintenanceRequestRecord[]> {
+    const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    await this.assertPropertyDetailsUnlocked(booking, isAdmin);
+    return this.repo.listMaintenanceRequestsByBookingId(booking.id);
+  }
+
+  async createMaintenanceRequest(
+    bookingIdOrCode: string,
+    input: {
+      category: MaintenanceCategory;
+      priority: MaintenancePriority;
+      description: string;
+      allowEntryWhenAbsent: boolean;
+      preferredContactNote?: string | null;
+      attachmentDocumentId?: string | null;
+      attachmentFileName?: string | null;
+      language?: Language;
+    },
+    creds: StayAuthCredentials,
+    meta: RequestMeta
+  ): Promise<{
+    ticket: MaintenanceRequestRecord;
+    opsAlert: OpsAlertRecord;
+    chatMessage: MessageRecord;
+  }> {
+    const { booking, isAdmin } = await this.authorizeStayAccess(bookingIdOrCode, creds);
+    await this.assertPropertyDetailsUnlocked(booking, isAdmin);
+
+    const unit = await this.repo.findUnitById(booking.unitId);
+    if (!unit) {
+      throw new AppError(ERROR_CODES.UNIT_NOT_FOUND, 'Associated unit not found.', 404);
+    }
+
+    let attachmentDoc = null;
+    if (input.attachmentDocumentId) {
+      attachmentDoc = await this.repo.findUploadedDocumentById(
+        input.attachmentDocumentId,
+        booking.id
+      );
+      if (!attachmentDoc) {
+        throw new AppError(
+          ERROR_CODES.DOCUMENT_NOT_FOUND,
+          'Attached maintenance photo was not found for this booking.',
+          404
+        );
+      }
+    }
+
+    const settings = await this.repo.getAdminSettings();
+    const deptEmail =
+      settings.maintenanceEmail || settings.opsAlertEmail || unit.receptionEmail;
+    const shortCode = booking.reservationCode.replace(/[^A-Z0-9]/gi, '').slice(-4).toUpperCase();
+    const randomSuffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const ticketNumber = `MT-${shortCode || 'UNIT'}-${randomSuffix}`;
+    const activeLang: Language = input.language ?? booking.preferredLang;
+
+    const notificationChannels: string[] = ['ops_portal'];
+
+    // 1. Dispatch real-time Ops Alert (Slack / WhatsApp Maintenance Dept)
+    const alertSeverity =
+      input.priority === 'urgent'
+        ? 'critical'
+        : input.priority === 'high'
+          ? 'high'
+          : 'medium';
+
+    const categoryLabel = input.category.replaceAll('_', ' ').toUpperCase();
+    const opsAlert = await this.opsWebhookService.dispatchOpsAlert({
+      alertType: 'maintenance_request',
+      severity: alertSeverity,
+      summary: `Maintenance Ticket ${ticketNumber} [${categoryLabel} · ${input.priority.toUpperCase()}]: ${input.description.slice(0, 180)}`,
+      booking,
+      unit,
+      guestMessage: input.description,
+      reasons: [`maintenance:${input.category}`, `priority:${input.priority}`],
+      recipientWhatsappOverride: settings.maintenanceWhatsappNumber,
+      requestId: meta.requestId,
+    });
+    for (const ch of opsAlert.channelsNotified) {
+      if (!notificationChannels.includes(ch)) {
+        notificationChannels.push(ch);
+      }
+    }
+
+    // 2. Dispatch Email directly to the Maintenance Department (with photo attached if provided)
+    if (this.emailTransport && deptEmail) {
+      try {
+        const attachments: EmailAttachmentPayload[] = [];
+        if (attachmentDoc && !attachmentDoc.purgedAt) {
+          const buf = await this.storage.downloadDocument(
+            attachmentDoc.storagePath,
+            attachmentDoc.storageBucket
+          );
+          attachments.push({
+            filename: attachmentDoc.originalFileName || `${ticketNumber}_photo.jpg`,
+            contentType: attachmentDoc.mimeType,
+            content: buf,
+          });
+        }
+
+        const env = getEnv();
+        await this.emailTransport.sendEmail({
+          to: deptEmail,
+          from: env.EMAIL_FROM,
+          replyTo: env.EMAIL_REPLY_TO,
+          subject: `[Maintenance ${input.priority.toUpperCase()}] ${ticketNumber} · ${unit.name} (${booking.reservationCode})`,
+          text: [
+            `New Guest Maintenance Request — ${ticketNumber}`,
+            '',
+            `Unit: ${unit.name} (${unit.address})`,
+            `Reservation: ${booking.reservationCode} (${booking.checkInDate} → ${booking.checkOutDate})`,
+            `Guest Phone: ${booking.guestPhone ?? 'Not provided'}`,
+            `Guest Email: ${booking.guestEmail ?? 'Not provided'}`,
+            '',
+            `Category: ${categoryLabel}`,
+            `Priority: ${input.priority.toUpperCase()}`,
+            `Permission to enter if guest is out: ${input.allowEntryWhenAbsent ? 'YES' : 'NO — contact guest first'}`,
+            ...(input.preferredContactNote
+              ? [`Guest Access/Time Note: ${input.preferredContactNote}`]
+              : []),
+            '',
+            'Issue Description:',
+            input.description,
+            '',
+            'Manage and update status in the TruStay Operations Admin Portal (/admin -> Maintenance Dept).',
+          ].join('\n'),
+          attachments,
+          idempotencyKey: `maintenance:${ticketNumber}`,
+        });
+        notificationChannels.push('email');
+      } catch (error) {
+        safeLog.warn('maintenance.email_dispatch_failed', {
+          bookingId: booking.id,
+          ticketNumber,
+          requestId: meta.requestId,
+          error,
+        });
+      }
+    }
+
+    const ticket = await this.repo.createMaintenanceRequest({
+      ticketNumber,
+      bookingId: booking.id,
+      unitId: unit.id,
+      category: input.category,
+      priority: input.priority,
+      description: input.description,
+      allowEntryWhenAbsent: input.allowEntryWhenAbsent,
+      preferredContactNote: input.preferredContactNote ?? null,
+      attachmentDocumentId: attachmentDoc?.id ?? null,
+      attachmentFileName:
+        input.attachmentFileName ?? attachmentDoc?.originalFileName ?? null,
+      departmentNotifiedEmail: deptEmail ?? null,
+      notificationChannels,
+    });
+
+    // 3. Post localized confirmation in the guest's live chat thread
+    const confirmationText =
+      activeLang === 'ar'
+        ? `تم تسجيل طلب الصيانة رقم ${ticketNumber} وإرساله مباشرة إلى قسم الصيانة المختص للوحدة ${unit.name}. سيتابع فريقنا الأمر معك في أقرب وقت.`
+        : activeLang === 'fr'
+          ? `Votre demande de maintenance ${ticketNumber} a bien été transmise à notre service de maintenance pour ${unit.name}. Notre équipe reviendra vers vous rapidement.`
+          : activeLang === 'hi'
+            ? `आपका मेंटेनेंस अनुरोध ${ticketNumber} दर्ज हो गया है और ${unit.name} के लिए हमारे मेंटेनेंस विभाग को भेज दिया गया है। हमारी टीम शीघ्र आपसे संपर्क करेगी।`
+            : `Maintenance Request ${ticketNumber} has been logged and sent directly to our Maintenance Department for ${unit.name}. Our team will follow up with you promptly.`;
+
+    const chatMessage = await this.repo.createMessage({
+      bookingId: booking.id,
+      sender: 'bot',
+      content: confirmationText,
+      language: activeLang,
+      attachments: [],
+      metadata: {
+        kind: 'maintenance_request_confirmation',
+        maintenanceTicketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+      },
+    });
+
+    await this.repo.createAuditLog({
+      bookingId: booking.id,
+      unitId: unit.id,
+      actorType: isAdmin ? 'staff' : 'guest',
+      actorId: isAdmin ? 'admin-api' : booking.reservationCode,
+      action: 'maintenance.created',
+      newState: {
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+        category: ticket.category,
+        priority: ticket.priority,
+        notificationChannels,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return { ticket, opsAlert, chatMessage };
+  }
+
+  async listAdminMaintenanceRequests(filter?: {
+    status?: MaintenanceStatus;
+  }): Promise<AdminMaintenanceRequestView[]> {
+    const tickets = await this.repo.listAllMaintenanceRequests(filter);
+    const results: AdminMaintenanceRequestView[] = [];
+    for (const ticket of tickets) {
+      const [booking, unit] = await Promise.all([
+        this.repo.findBookingById(ticket.bookingId),
+        this.repo.findUnitById(ticket.unitId),
+      ]);
+      results.push({
+        ...ticket,
+        reservationCode: booking?.reservationCode ?? 'UNKNOWN',
+        unitName: unit?.name ?? 'Unknown Unit',
+        guestEmail: booking?.guestEmail ?? null,
+        guestPhone: booking?.guestPhone ?? null,
+      });
+    }
+    return results;
+  }
+
+  async updateMaintenanceRequestByStaff(
+    ticketId: string,
+    input: {
+      status?: MaintenanceStatus;
+      assignedTo?: string | null;
+      staffNotes?: string | null;
+      notifyGuest?: boolean;
+    },
+    staffActorId: string,
+    meta: RequestMeta
+  ): Promise<{ ticket: MaintenanceRequestRecord; chatMessage: MessageRecord | null }> {
+    const existing = await this.repo.findMaintenanceRequestById(ticketId);
+    if (!existing) {
+      throw new AppError(
+        ERROR_CODES.MAINTENANCE_REQUEST_NOT_FOUND,
+        'Maintenance request not found.',
+        404
+      );
+    }
+
+    const nextStatus = input.status ?? existing.status;
+    const resolvedAt =
+      nextStatus === 'resolved'
+        ? existing.resolvedAt ?? new Date().toISOString()
+        : input.status && input.status !== 'resolved'
+          ? null
+          : undefined;
+
+    const updated = await this.repo.updateMaintenanceRequest(ticketId, {
+      status: input.status,
+      assignedTo: input.assignedTo,
+      staffNotes: input.staffNotes,
+      resolvedAt,
+    });
+
+    let chatMessage: MessageRecord | null = null;
+    if (input.notifyGuest !== false && (input.status || input.staffNotes)) {
+      const booking = await this.repo.findBookingById(updated.bookingId);
+      if (booking) {
+        const lang = booking.preferredLang;
+        const noteLine = updated.staffNotes ? `\nNote: ${updated.staffNotes}` : '';
+        const text =
+          lang === 'ar'
+            ? `تحديث لطلب الصيانة ${updated.ticketNumber}: الحالة الآن (${updated.status}).${updated.staffNotes ? `\nملاحظة الفريق: ${updated.staffNotes}` : ''}`
+            : lang === 'fr'
+              ? `Mise à jour de votre demande de maintenance ${updated.ticketNumber} : statut « ${updated.status} ».${updated.staffNotes ? `\nNote : ${updated.staffNotes}` : ''}`
+              : lang === 'hi'
+                ? `मेंटेनेंस अनुरोध ${updated.ticketNumber} अपडेट: स्थिति अब "${updated.status}" है।${updated.staffNotes ? `\nटीम नोट: ${updated.staffNotes}` : ''}`
+                : `Maintenance update for ${updated.ticketNumber}: status is now "${updated.status.replace('_', ' ')}".${noteLine}`;
+
+        chatMessage = await this.repo.createMessage({
+          bookingId: booking.id,
+          sender: 'staff',
+          content: text,
+          language: lang,
+          attachments: [],
+          metadata: {
+            kind: 'maintenance_status_update',
+            maintenanceTicketId: updated.id,
+            ticketNumber: updated.ticketNumber,
+            status: updated.status,
+            updatedBy: staffActorId,
+          },
+        });
+      }
+    }
+
+    await this.repo.createAuditLog({
+      bookingId: updated.bookingId,
+      unitId: updated.unitId,
+      actorType: 'staff',
+      actorId: staffActorId,
+      action: 'maintenance.updated',
+      previousState: { status: existing.status, assignedTo: existing.assignedTo },
+      newState: { status: updated.status, assignedTo: updated.assignedTo },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return { ticket: updated, chatMessage };
+  }
+
   private formatDetPrefillPayload(
     booking: BookingRecord,
     unit: { name: string; address: string; detUnitCode: string | null },
@@ -2372,6 +2690,8 @@ export class StayService {
       retentionDays?: number;
       opsAlertEmail?: string | null;
       opsWhatsappNumber?: string | null;
+      maintenanceEmail?: string | null;
+      maintenanceWhatsappNumber?: string | null;
       updatedBy?: string;
     },
     meta: RequestMeta
@@ -2406,13 +2726,15 @@ export class StayService {
     booking: BookingRecord,
     options?: { isAdmin?: boolean }
   ): Promise<StayBundle> {
-    const [unit, guests, messages, documents, receptionDispatch] = await Promise.all([
-      this.repo.findUnitById(booking.unitId),
-      this.repo.listGuestsByBookingId(booking.id),
-      this.repo.listMessagesByBookingId(booking.id),
-      this.repo.listBookingDocumentsByBookingId(booking.id),
-      this.repo.findLatestReceptionDispatchByBookingId(booking.id),
-    ]);
+    const [unit, guests, messages, documents, receptionDispatch, maintenanceRequests] =
+      await Promise.all([
+        this.repo.findUnitById(booking.unitId),
+        this.repo.listGuestsByBookingId(booking.id),
+        this.repo.listMessagesByBookingId(booking.id),
+        this.repo.listBookingDocumentsByBookingId(booking.id),
+        this.repo.findLatestReceptionDispatchByBookingId(booking.id),
+        this.repo.listMaintenanceRequestsByBookingId(booking.id),
+      ]);
 
     if (!unit) {
       throw new AppError(ERROR_CODES.UNIT_NOT_FOUND, 'Unit not found for booking.', 404);
@@ -2441,6 +2763,7 @@ export class StayService {
         ? documents.map(sanitizeBookingDocumentForClient)
         : [],
       receptionDispatch: propertyDetailsUnlocked ? receptionDispatch : null,
+      maintenanceRequests: propertyDetailsUnlocked ? maintenanceRequests : [],
     };
   }
 }

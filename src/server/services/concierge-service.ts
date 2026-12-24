@@ -261,6 +261,19 @@ export function buildGroundedRagResponse(
     return `Pre-arrival intake status (${b.status}): ${count} guest(s) registered. Open the ID Registration card to view or complete any remaining items.`;
   }
 
+  if (topTopic === 'maintenance') {
+    if (lang === 'ar') {
+      return `لإبلاغ قسم الصيانة بأي عطل في الوحدة ${u.name} (تكييف، سباكة، كهرباء، أجهزة، أو غيرها)، يرجى فتح بطاقة "طلب صيانة" وإرسال الوصف مع إمكانية إرفاق صورة ليتم توجيه الطلب فوراً للقسم المختص.`;
+    }
+    if (lang === 'fr') {
+      return `Pour signaler un problème technique dans ${u.name} (climatisation, plomberie, électricité, équipements), ouvrez la carte « Demande de maintenance » pour transmettre directement un ticket (avec photo optionnelle) au service concerné.`;
+    }
+    if (lang === 'hi') {
+      return `${u.name} में किसी भी मेंटेनेंस समस्या (AC, प्लंबिंग, बिजली, उपकरण आदि) की सूचना देने के लिए "मेंटेनेंस अनुरोध" बटन खोलें और विवरण (वैकल्पिक फोटो सहित) भेजें — आपका अनुरोध सीधे संबंधित विभाग को प्राप्त होगा।`;
+    }
+    return `To report any maintenance issue in ${u.name} (AC, plumbing, electrical, Wi-Fi/appliances, or housekeeping), tap the "Maintenance Request" button below. You can attach an optional photo and your ticket will be sent directly to our Maintenance Department.`;
+  }
+
   if (lang === 'ar') {
     return `أهلاً بك في ${u.name} (الحجز ${b.reservationCode}). كيف يمكنني مساعدتك اليوم بشأن الواي فاي، المواقف، تطبيق Keyless، مرافق المبنى، أو نصائح دبي؟`;
   }

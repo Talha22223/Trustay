@@ -13,16 +13,21 @@ import {
   MapPin,
   ShieldCheck,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { QuickActionId } from '@/components/concierge/QuickActionGrid';
 import { TRANSLATIONS } from '@/lib/i18n/translations';
-import type {
-  DocumentType,
-  Language,
-  OcrStatus,
-  StayBundle,
+import {
+  MAINTENANCE_CATEGORIES,
+  MAINTENANCE_PRIORITIES,
+  type DocumentType,
+  type Language,
+  type MaintenanceCategory,
+  type MaintenancePriority,
+  type OcrStatus,
+  type StayBundle,
 } from '@/types/domain';
 
 interface QuickActionModalsProps {
@@ -96,6 +101,18 @@ export function QuickActionModals({
   const [checkedCheckoutItems, setCheckedCheckoutItems] = useState<Record<number, boolean>>(
     {}
   );
+
+  // Maintenance request form state
+  const [maintCategory, setMaintCategory] = useState<MaintenanceCategory>('ac_cooling');
+  const [maintPriority, setMaintPriority] = useState<MaintenancePriority>('normal');
+  const [maintDescription, setMaintDescription] = useState('');
+  const [maintAllowEntry, setMaintAllowEntry] = useState(false);
+  const [maintContactNote, setMaintContactNote] = useState('');
+  const [uploadingMaintPhoto, setUploadingMaintPhoto] = useState(false);
+  const [maintPhoto, setMaintPhoto] = useState<{
+    documentId: string;
+    fileName: string;
+  } | null>(null);
 
   if (!activeAction) {
     return null;
@@ -346,6 +363,114 @@ export function QuickActionModals({
     }
   }
 
+  async function handleMaintenancePhotoUpload(
+    event: React.ChangeEvent<HTMLInputElement>
+  ): Promise<void> {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+
+    setUploadingMaintPhoto(true);
+    setFeedback(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('category', 'maintenance');
+
+      const response = await fetch(
+        `/api/bookings/${encodeURIComponent(booking.id)}/documents`,
+        {
+          method: 'POST',
+          headers: authHeaders,
+          body: formData,
+        }
+      );
+
+      const json = (await response.json()) as {
+        documentId?: string;
+        error?: { message?: string };
+      };
+
+      if (!response.ok || !json.documentId) {
+        throw new Error(json.error?.message || 'Unable to upload photo.');
+      }
+
+      setMaintPhoto({
+        documentId: json.documentId,
+        fileName: file.name,
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Photo upload failed.',
+      });
+    } finally {
+      setUploadingMaintPhoto(false);
+    }
+  }
+
+  async function handleSubmitMaintenance(event: React.FormEvent): Promise<void> {
+    event.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const response = await fetch(
+        `/api/bookings/${encodeURIComponent(booking.id)}/maintenance`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...authHeaders,
+          },
+          body: JSON.stringify({
+            category: maintCategory,
+            priority: maintPriority,
+            description: maintDescription,
+            allowEntryWhenAbsent: maintAllowEntry,
+            preferredContactNote: maintContactNote.trim() || null,
+            attachmentDocumentId: maintPhoto?.documentId ?? null,
+            attachmentFileName: maintPhoto?.fileName ?? null,
+            language,
+          }),
+        }
+      );
+
+      const json = (await response.json()) as {
+        ticket?: { ticketNumber: string };
+        error?: { message?: string; details?: { issues?: Array<{ message: string }> } };
+      };
+
+      if (!response.ok || !json.ticket) {
+        const issueMsg = json.error?.details?.issues?.[0]?.message;
+        throw new Error(
+          issueMsg || json.error?.message || 'Unable to submit maintenance request.'
+        );
+      }
+
+      setMaintDescription('');
+      setMaintContactNote('');
+      setMaintAllowEntry(false);
+      setMaintPhoto(null);
+      await onRefreshStay();
+      setFeedback({
+        type: 'success',
+        message: `${t.modals.maintenance.submittedSuccess} (${json.ticket.ticketNumber})`,
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Unable to submit maintenance request.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function renderHeaderTitle(): string {
     switch (activeAction) {
       case 'checkin':
@@ -366,6 +491,8 @@ export function QuickActionModals({
         return t.modals.localTips.title;
       case 'checkout':
         return t.modals.checkout.title;
+      case 'maintenance':
+        return t.modals.maintenance.title;
       default:
         return '';
     }
@@ -488,7 +615,7 @@ export function QuickActionModals({
                   required
                   value={arrivalTime}
                   onChange={(e) => setArrivalTime(e.target.value)}
-                  className="w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3.5 py-2.5 text-sm font-medium text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                  className="block w-full min-w-0 max-w-full appearance-none box-border rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3.5 py-2.5 text-sm font-medium text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
                 />
                 <p className="text-[11px] text-[#665B4C]">{t.modals.checkin.arrivalHint}</p>
                 <button
@@ -680,7 +807,7 @@ export function QuickActionModals({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
+                      <div className="min-w-0 overflow-hidden">
                         <label className="block text-[11px] font-semibold text-[#1F1A14]">
                           {t.modals.idRegistration.dobLabel}
                         </label>
@@ -689,10 +816,10 @@ export function QuickActionModals({
                           required
                           value={dateOfBirth}
                           onChange={(e) => setDateOfBirth(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-2.5 py-2 text-xs text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                          className="mt-1 block w-full min-w-0 max-w-full appearance-none box-border rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-2.5 py-2 text-xs text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0 overflow-hidden">
                         <label className="block text-[11px] font-semibold text-[#1F1A14]">
                           {t.modals.idRegistration.expiryLabel}
                         </label>
@@ -701,7 +828,7 @@ export function QuickActionModals({
                           required
                           value={expiryDate}
                           onChange={(e) => setExpiryDate(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-2.5 py-2 text-xs text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                          className="mt-1 block w-full min-w-0 max-w-full appearance-none box-border rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-2.5 py-2 text-xs text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -752,7 +879,7 @@ export function QuickActionModals({
                   </p>
                 </div>
 
-                <div>
+                <div className="min-w-0 overflow-hidden">
                   <label className="block text-xs font-semibold text-[#1F1A14]">
                     {t.modals.idRegistration.arrivalLabel}
                   </label>
@@ -761,7 +888,7 @@ export function QuickActionModals({
                     required
                     value={arrivalTime}
                     onChange={(e) => setArrivalTime(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                    className="mt-1 block w-full min-w-0 max-w-full appearance-none box-border rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
                   />
                 </div>
 
@@ -1199,6 +1326,191 @@ export function QuickActionModals({
                   </p>
                 </div>
               )}
+            </>
+          )}
+
+          {/* 10. MAINTENANCE REQUEST (Routed directly to Maintenance Department) */}
+          {activeAction === 'maintenance' && propertyDetailsUnlocked && (
+            <>
+              <div className="rounded-2xl border border-[#DFC98E] bg-[#F6ECCE]/55 p-3.5">
+                <div className="flex items-center gap-2">
+                  <Wrench className="h-4 w-4 shrink-0 text-[#B8860B]" aria-hidden="true" />
+                  <p className="text-xs font-bold text-[#1F1A14]">{unit.name}</p>
+                </div>
+                <p className="mt-1 text-[11.5px] text-[#5B4D38]">
+                  {t.modals.maintenance.subtitle}
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleSubmitMaintenance}
+                className="space-y-3.5 rounded-2xl border border-[#E9DEC9] bg-white p-4"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F1A14]">
+                    {t.modals.maintenance.categoryLabel}
+                  </label>
+                  <select
+                    value={maintCategory}
+                    onChange={(e) =>
+                      setMaintCategory(e.target.value as MaintenanceCategory)
+                    }
+                    className="mt-1 block w-full min-w-0 rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2.5 text-xs font-medium text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                  >
+                    {MAINTENANCE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {t.modals.maintenance.categories[cat]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <span className="block text-xs font-semibold text-[#1F1A14]">
+                    {t.modals.maintenance.priorityLabel}
+                  </span>
+                  <div className="mt-1.5 grid grid-cols-3 gap-2">
+                    {MAINTENANCE_PRIORITIES.map((prio) => (
+                      <button
+                        key={prio}
+                        type="button"
+                        onClick={() => setMaintPriority(prio)}
+                        className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                          maintPriority === prio
+                            ? prio === 'urgent'
+                              ? 'border-red-400 bg-red-50 text-red-900'
+                              : 'border-[#B8860B] bg-[#F6ECCE] text-[#1F1A14]'
+                            : 'border-[#E9DEC9] bg-[#FBF8F3] text-[#665B4C]'
+                        }`}
+                      >
+                        {t.modals.maintenance.priorities[prio]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F1A14]">
+                    {t.modals.maintenance.descriptionLabel}
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    minLength={5}
+                    value={maintDescription}
+                    onChange={(e) => setMaintDescription(e.target.value)}
+                    placeholder={t.modals.maintenance.descriptionPlaceholder}
+                    className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-xs text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#C59B27] bg-[#FBF8F3] px-3.5 py-3 text-center transition hover:bg-[#F6ECCE]/40">
+                  {uploadingMaintPhoto ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#B8860B]" />
+                  ) : (
+                    <Upload className="h-4 w-4 text-[#B8860B]" />
+                  )}
+                  <span className="text-xs font-semibold text-[#1F1A14]">
+                    {maintPhoto
+                      ? maintPhoto.fileName
+                      : t.modals.maintenance.photoLabel}
+                  </span>
+                  <span className="text-[10.5px] text-[#665B4C]">
+                    {t.modals.maintenance.photoHint}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                    onChange={handleMaintenancePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-[#FBF8F3] px-3 py-2.5 text-xs text-[#1F1A14]">
+                  <input
+                    type="checkbox"
+                    checked={maintAllowEntry}
+                    onChange={(e) => setMaintAllowEntry(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#B8860B]"
+                  />
+                  <span>{t.modals.maintenance.allowEntryLabel}</span>
+                </label>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F1A14]">
+                    {t.modals.maintenance.contactNoteLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={maintContactNote}
+                    onChange={(e) => setMaintContactNote(e.target.value)}
+                    placeholder={t.modals.maintenance.contactNotePlaceholder}
+                    className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-xs text-[#1F1A14] focus:border-[#B8860B] focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={saving || uploadingMaintPhoto || maintDescription.trim().length < 5}
+                  className="w-full rounded-xl bg-gradient-to-b from-[#C59B27] to-[#B8860B] py-2.5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+                >
+                  {saving
+                    ? t.modals.maintenance.submittingButton
+                    : t.modals.maintenance.submitButton}
+                </button>
+              </form>
+
+              {/* Live Maintenance Tickets History for this Booking */}
+              <div className="rounded-2xl border border-[#E9DEC9] bg-white p-4">
+                <p className="text-xs font-bold text-[#1F1A14]">
+                  {t.modals.maintenance.myRequestsTitle} (
+                  {(stay.maintenanceRequests ?? []).length})
+                </p>
+                {(stay.maintenanceRequests ?? []).length === 0 ? (
+                  <p className="mt-2 text-xs text-[#665B4C]">
+                    {t.modals.maintenance.emptyRequests}
+                  </p>
+                ) : (
+                  <div className="mt-2.5 space-y-2.5">
+                    {(stay.maintenanceRequests ?? []).map((req) => (
+                      <div
+                        key={req.id}
+                        className="rounded-xl border border-[#EFE6D6] bg-[#FBF8F3] p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="font-mono text-[11px] font-bold text-[#1F1A14]">
+                            {req.ticketNumber} ·{' '}
+                            {t.modals.maintenance.categories[req.category]}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              req.status === 'resolved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : req.status === 'in_progress'
+                                  ? 'bg-[#FEF3D6] text-[#8B6208]'
+                                  : 'bg-[#F6ECCE] text-[#7A5907]'
+                            }`}
+                          >
+                            {t.modals.maintenance.statuses[req.status]}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#4E4438]">
+                          {req.description}
+                        </p>
+                        {req.staffNotes && (
+                          <p className="mt-1.5 rounded-lg border border-[#E9DEC9] bg-white px-2.5 py-1.5 text-[11px] text-[#5A4D3F]">
+                            {req.staffNotes}
+                          </p>
+                        )}
+                        <p className="mt-1.5 text-[10.5px] font-medium text-[#8C6D1F]">
+                          {t.modals.maintenance.departmentRoutedHint} ·{' '}
+                          {t.modals.maintenance.priorities[req.priority]}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>

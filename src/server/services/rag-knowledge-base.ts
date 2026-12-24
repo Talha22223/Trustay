@@ -14,7 +14,8 @@ export type RagTopic =
   | 'checkout'
   | 'checkin'
   | 'keyless'
-  | 'intake';
+  | 'intake'
+  | 'maintenance';
 
 export interface RagChunk {
   id: string;
@@ -86,6 +87,12 @@ const TOPIC_KEYWORDS: Record<RagTopic, string[]> = {
     'id', 'passport', 'emirates', 'register', 'registration', 'document', 'upload', 'status', 'intake', 'email', 'verify', 'verification', 'invoice', 'agreement', 'pdf',
     'جواز', 'هوية', 'تسجيل', 'وثيقة', 'حالة', 'فاتورة', 'عقد',
     'passeport', 'identité', 'enregistrement', 'facture', 'contrat', 'पासपोर्ट', 'पंजीकरण', 'दस्तावेज़', 'इनवॉइस',
+  ],
+  maintenance: [
+    'maintenance', 'repair', 'fix', 'broken', 'ac', 'air conditioning', 'cooling', 'plumbing', 'bulb', 'light', 'tv', 'appliance', 'washing', 'technician', 'issue', 'housekeeping', 'clean',
+    'صيانة', 'عطل', 'مكيف', 'تكييف', 'إصلاح', 'فني', 'سباكة', 'كهرباء', 'تنظيف',
+    'maintenance', 'réparation', 'panne', 'climatisation', 'technicien', 'plomberie',
+    'मेंटेनेंस', 'मरम्मत', 'खराब', 'एसी', 'तकनीशियन', 'सफाई',
   ],
 };
 
@@ -300,6 +307,14 @@ export function buildUnitScopedKnowledgeBase(params: {
       title: 'Pre-Arrival ID Registration & Booking Status',
       content: `Reservation ${booking.reservationCode} (${booking.checkInDate} to ${booking.checkOutDate}, ${booking.numGuests} guest(s)). Current status: ${booking.status}. Guests registered: ${intake.completedGuestCount}/${intake.requiredGuestCount}. Remaining items: ${missingSummary}`,
       keywords: TOPIC_KEYWORDS.intake,
+    },
+    {
+      id: `${unit.id}:maintenance`,
+      unitId: unit.id,
+      topic: 'maintenance',
+      title: 'Maintenance Requests & Apartment Support',
+      content: `Guests can submit any apartment maintenance issue (AC/cooling, plumbing, electrical, appliances, Keyless lock, housekeeping, or other) directly using the "Maintenance Request" button in the app, including an optional photo. Requests are logged with a ticket number and routed immediately to the TruStay Maintenance Department for ${unit.name}.`,
+      keywords: TOPIC_KEYWORDS.maintenance,
     },
   ];
 }

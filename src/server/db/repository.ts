@@ -16,6 +16,10 @@ import type {
   GuestRecord,
   Language,
   LocalTipItem,
+  MaintenanceCategory,
+  MaintenancePriority,
+  MaintenanceRequestRecord,
+  MaintenanceStatus,
   MessageAttachment,
   MessageRecord,
   MessageSender,
@@ -190,11 +194,37 @@ export interface ExpiredRetentionTargets {
   bookingDocuments: BookingDocumentRecord[];
 }
 
+export interface CreateMaintenanceRequestRepoInput {
+  ticketNumber: string;
+  bookingId: string;
+  unitId: string;
+  category: MaintenanceCategory;
+  priority: MaintenancePriority;
+  description: string;
+  allowEntryWhenAbsent: boolean;
+  preferredContactNote?: string | null;
+  attachmentDocumentId?: string | null;
+  attachmentFileName?: string | null;
+  departmentNotifiedEmail?: string | null;
+  notificationChannels?: string[];
+}
+
+export interface UpdateMaintenanceRequestRepoInput {
+  status?: MaintenanceStatus;
+  assignedTo?: string | null;
+  staffNotes?: string | null;
+  resolvedAt?: string | null;
+  departmentNotifiedEmail?: string | null;
+  notificationChannels?: string[];
+}
+
 export interface UpdateAdminSettingsRepoInput {
   autoSendReceptionEmail?: boolean;
   retentionDays?: number;
   opsAlertEmail?: string | null;
   opsWhatsappNumber?: string | null;
+  maintenanceEmail?: string | null;
+  maintenanceWhatsappNumber?: string | null;
   updatedBy?: string | null;
 }
 
@@ -353,6 +383,21 @@ export interface TruStayRepository {
 
   createOpsAlert(input: CreateOpsAlertRepoInput): Promise<OpsAlertRecord>;
   listOpsAlerts(limit?: number): Promise<OpsAlertRecord[]>;
+
+  createMaintenanceRequest(
+    input: CreateMaintenanceRequestRepoInput
+  ): Promise<MaintenanceRequestRecord>;
+  findMaintenanceRequestById(ticketId: string): Promise<MaintenanceRequestRecord | null>;
+  listMaintenanceRequestsByBookingId(
+    bookingId: string
+  ): Promise<MaintenanceRequestRecord[]>;
+  listAllMaintenanceRequests(filter?: {
+    status?: MaintenanceStatus;
+  }): Promise<MaintenanceRequestRecord[]>;
+  updateMaintenanceRequest(
+    ticketId: string,
+    input: UpdateMaintenanceRequestRepoInput
+  ): Promise<MaintenanceRequestRecord>;
 
   createStaffSession(input: CreateStaffSessionRepoInput): Promise<StaffSessionRecord>;
   findStaffSessionByJti(tokenJti: string): Promise<StaffSessionRecord | null>;
@@ -629,6 +674,40 @@ function mapMessageRow(row: QueryResultRow): MessageRecord {
   };
 }
 
+function mapMaintenanceRequestRow(row: QueryResultRow): MaintenanceRequestRecord {
+  return {
+    id: String(row.id),
+    ticketNumber: String(row.ticket_number),
+    bookingId: String(row.booking_id),
+    unitId: String(row.unit_id),
+    category: row.category as MaintenanceCategory,
+    priority: row.priority as MaintenancePriority,
+    description: String(row.description),
+    allowEntryWhenAbsent: Boolean(row.allow_entry_when_absent),
+    preferredContactNote: row.preferred_contact_note
+      ? String(row.preferred_contact_note)
+      : null,
+    attachmentDocumentId: row.attachment_document_id
+      ? String(row.attachment_document_id)
+      : null,
+    attachmentFileName: row.attachment_file_name
+      ? String(row.attachment_file_name)
+      : null,
+    departmentNotifiedEmail: row.department_notified_email
+      ? String(row.department_notified_email)
+      : null,
+    notificationChannels: Array.isArray(row.notification_channels)
+      ? (row.notification_channels as string[])
+      : [],
+    status: row.status as MaintenanceStatus,
+    assignedTo: row.assigned_to ? String(row.assigned_to) : null,
+    staffNotes: row.staff_notes ? String(row.staff_notes) : null,
+    resolvedAt: row.resolved_at ? toIsoTimestamp(row.resolved_at) : null,
+    createdAt: toIsoTimestamp(row.created_at),
+    updatedAt: toIsoTimestamp(row.updated_at),
+  };
+}
+
 function mapAdminSettingsRow(row: QueryResultRow): AdminSettingsRecord {
   return {
     id: Number(row.id),
@@ -636,6 +715,10 @@ function mapAdminSettingsRow(row: QueryResultRow): AdminSettingsRecord {
     retentionDays: Number(row.retention_days),
     opsAlertEmail: row.ops_alert_email ? String(row.ops_alert_email) : null,
     opsWhatsappNumber: row.ops_whatsapp_number ? String(row.ops_whatsapp_number) : null,
+    maintenanceEmail: row.maintenance_email ? String(row.maintenance_email) : null,
+    maintenanceWhatsappNumber: row.maintenance_whatsapp_number
+      ? String(row.maintenance_whatsapp_number)
+      : null,
     updatedBy: row.updated_by ? String(row.updated_by) : null,
     createdAt: toIsoTimestamp(row.created_at),
     updatedAt: toIsoTimestamp(row.updated_at),
@@ -1683,6 +1766,166 @@ export class PostgresTruStayRepository implements TruStayRepository {
     return res.rows.map(mapOpsAlertRow);
   }
 
+  async createMaintenanceRequest(
+    input: CreateMaintenanceRequestRepoInput
+  ): Promise<MaintenanceRequestRecord> {
+    const res = await this.db.query(
+      `
+      INSERT INTO public.maintenance_requests (
+        ticket_number,
+        booking_id,
+        unit_id,
+        category,
+        priority,
+        description,
+        allow_entry_when_absent,
+        preferred_contact_note,
+        attachment_document_id,
+        attachment_file_name,
+        department_notified_email,
+        notification_channels
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
+      RETURNING *
+      `,
+      [
+        input.ticketNumber,
+        input.bookingId,
+        input.unitId,
+        input.category,
+        input.priority,
+        input.description,
+        input.allowEntryWhenAbsent,
+        input.preferredContactNote ?? null,
+        input.attachmentDocumentId ?? null,
+        input.attachmentFileName ?? null,
+        input.departmentNotifiedEmail ?? null,
+        JSON.stringify(input.notificationChannels ?? []),
+      ]
+    );
+    const row = res.rows[0];
+    if (!row) {
+      throw new AppError(
+        ERROR_CODES.INTERNAL_ERROR,
+        'Failed to create maintenance request.',
+        500
+      );
+    }
+    return mapMaintenanceRequestRow(row);
+  }
+
+  async findMaintenanceRequestById(
+    ticketId: string
+  ): Promise<MaintenanceRequestRecord | null> {
+    const res = await this.db.query(
+      `SELECT * FROM public.maintenance_requests WHERE id = $1`,
+      [ticketId]
+    );
+    const row = res.rows[0];
+    return row ? mapMaintenanceRequestRow(row) : null;
+  }
+
+  async listMaintenanceRequestsByBookingId(
+    bookingId: string
+  ): Promise<MaintenanceRequestRecord[]> {
+    const res = await this.db.query(
+      `
+      SELECT *
+      FROM public.maintenance_requests
+      WHERE booking_id = $1
+      ORDER BY created_at DESC
+      `,
+      [bookingId]
+    );
+    return res.rows.map(mapMaintenanceRequestRow);
+  }
+
+  async listAllMaintenanceRequests(filter?: {
+    status?: MaintenanceStatus;
+  }): Promise<MaintenanceRequestRecord[]> {
+    if (filter?.status) {
+      const res = await this.db.query(
+        `
+        SELECT *
+        FROM public.maintenance_requests
+        WHERE status = $1
+        ORDER BY created_at DESC
+        LIMIT 100
+        `,
+        [filter.status]
+      );
+      return res.rows.map(mapMaintenanceRequestRow);
+    }
+    const res = await this.db.query(
+      `
+      SELECT *
+      FROM public.maintenance_requests
+      ORDER BY created_at DESC
+      LIMIT 100
+      `
+    );
+    return res.rows.map(mapMaintenanceRequestRow);
+  }
+
+  async updateMaintenanceRequest(
+    ticketId: string,
+    input: UpdateMaintenanceRequestRepoInput
+  ): Promise<MaintenanceRequestRecord> {
+    const sets: string[] = [];
+    const params: unknown[] = [ticketId];
+
+    if (input.status !== undefined) {
+      params.push(input.status);
+      sets.push(`status = $${params.length}`);
+    }
+    if (input.assignedTo !== undefined) {
+      params.push(input.assignedTo);
+      sets.push(`assigned_to = $${params.length}`);
+    }
+    if (input.staffNotes !== undefined) {
+      params.push(input.staffNotes);
+      sets.push(`staff_notes = $${params.length}`);
+    }
+    if (input.resolvedAt !== undefined) {
+      params.push(input.resolvedAt);
+      sets.push(`resolved_at = $${params.length}::timestamptz`);
+    }
+    if (input.departmentNotifiedEmail !== undefined) {
+      params.push(input.departmentNotifiedEmail);
+      sets.push(`department_notified_email = $${params.length}`);
+    }
+    if (input.notificationChannels !== undefined) {
+      params.push(JSON.stringify(input.notificationChannels));
+      sets.push(`notification_channels = $${params.length}::jsonb`);
+    }
+
+    if (sets.length === 0) {
+      const existing = await this.findMaintenanceRequestById(ticketId);
+      if (!existing) {
+        throw new AppError(
+          ERROR_CODES.MAINTENANCE_REQUEST_NOT_FOUND,
+          'Maintenance request not found.',
+          404
+        );
+      }
+      return existing;
+    }
+
+    const res = await this.db.query(
+      `UPDATE public.maintenance_requests SET ${sets.join(', ')} WHERE id = $1 RETURNING *`,
+      params
+    );
+    const row = res.rows[0];
+    if (!row) {
+      throw new AppError(
+        ERROR_CODES.MAINTENANCE_REQUEST_NOT_FOUND,
+        'Maintenance request not found.',
+        404
+      );
+    }
+    return mapMaintenanceRequestRow(row);
+  }
+
   async createStaffSession(
     input: CreateStaffSessionRepoInput
   ): Promise<StaffSessionRecord> {
@@ -1863,6 +2106,14 @@ export class PostgresTruStayRepository implements TruStayRepository {
     if (input.opsWhatsappNumber !== undefined) {
       params.push(input.opsWhatsappNumber);
       sets.push(`ops_whatsapp_number = $${params.length}`);
+    }
+    if (input.maintenanceEmail !== undefined) {
+      params.push(input.maintenanceEmail);
+      sets.push(`maintenance_email = $${params.length}`);
+    }
+    if (input.maintenanceWhatsappNumber !== undefined) {
+      params.push(input.maintenanceWhatsappNumber);
+      sets.push(`maintenance_whatsapp_number = $${params.length}`);
     }
     if (input.updatedBy !== undefined) {
       params.push(input.updatedBy);

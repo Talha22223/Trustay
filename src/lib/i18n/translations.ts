@@ -25,6 +25,7 @@ export interface QuickActionCopy {
   houseRules: string;
   localTips: string;
   checkout: string;
+  maintenance: string;
 }
 
 export interface TranslationDictionary {
@@ -184,6 +185,45 @@ export interface TranslationDictionary {
       checklistTitle: string;
       checklistItems: string[];
     };
+    maintenance: {
+      title: string;
+      subtitle: string;
+      cardSubtitle: string;
+      categoryLabel: string;
+      priorityLabel: string;
+      descriptionLabel: string;
+      descriptionPlaceholder: string;
+      photoLabel: string;
+      photoHint: string;
+      allowEntryLabel: string;
+      contactNoteLabel: string;
+      contactNotePlaceholder: string;
+      submitButton: string;
+      submittingButton: string;
+      submittedSuccess: string;
+      myRequestsTitle: string;
+      emptyRequests: string;
+      departmentRoutedHint: string;
+      categories: {
+        ac_cooling: string;
+        plumbing: string;
+        electrical: string;
+        wifi_tv_appliances: string;
+        keyless_lock: string;
+        housekeeping: string;
+        other: string;
+      };
+      priorities: {
+        normal: string;
+        high: string;
+        urgent: string;
+      };
+      statuses: {
+        open: string;
+        in_progress: string;
+        resolved: string;
+      };
+    };
   };
 }
 
@@ -229,6 +269,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       houseRules: 'House Rules',
       localTips: 'Local Tips in Dubai',
       checkout: 'Check-out Instructions',
+      maintenance: 'Maintenance Request',
     },
     stayMeta: {
       reservation: 'Reservation',
@@ -408,6 +449,47 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           'Confirm main door locks via ALMUHARK Keyless',
         ],
       },
+      maintenance: {
+        title: 'Maintenance Request',
+        subtitle: 'Report an issue directly to the TruStay Maintenance Department.',
+        cardSubtitle: 'Report an apartment issue to our Maintenance Department',
+        categoryLabel: 'Issue Category',
+        priorityLabel: 'Urgency Level',
+        descriptionLabel: 'Describe the Issue',
+        descriptionPlaceholder:
+          'e.g. Living room A/C is not cooling properly, or bathroom sink is draining slowly...',
+        photoLabel: 'Attach Photo (Optional — JPG, PNG, PDF)',
+        photoHint: 'Helps our technician bring the right tools on the first visit.',
+        allowEntryLabel: 'Allow maintenance technician to enter if I am away',
+        contactNoteLabel: 'Preferred Visit Time / Note (Optional)',
+        contactNotePlaceholder: 'e.g. Available between 14:00 and 18:00, please message first',
+        submitButton: 'Send to Maintenance Department',
+        submittingButton: 'Submitting Request...',
+        submittedSuccess:
+          'Maintenance request submitted and routed directly to our Maintenance Department.',
+        myRequestsTitle: 'Your Maintenance Requests',
+        emptyRequests: 'No maintenance requests reported for this stay.',
+        departmentRoutedHint: 'Routed to TruStay Maintenance Dept',
+        categories: {
+          ac_cooling: 'A/C & Cooling',
+          plumbing: 'Plumbing & Water',
+          electrical: 'Electrical & Lighting',
+          wifi_tv_appliances: 'Wi-Fi, TV & Appliances',
+          keyless_lock: 'Door Lock & Keyless',
+          housekeeping: 'Housekeeping & Cleanliness',
+          other: 'Other Maintenance',
+        },
+        priorities: {
+          normal: 'Normal',
+          high: 'High',
+          urgent: 'Urgent',
+        },
+        statuses: {
+          open: 'Open',
+          in_progress: 'In Progress',
+          resolved: 'Resolved',
+        },
+      },
     },
   },
 
@@ -452,6 +534,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       houseRules: 'قوانين المنزل',
       localTips: 'نصائح محلية في دبي',
       checkout: 'تعليمات المغادرة',
+      maintenance: 'طلب صيانة',
     },
     stayMeta: {
       reservation: 'رقم الحجز',
@@ -630,6 +713,46 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           'التأكد من إقفال الباب الرئيسي عبر تطبيق Keyless',
         ],
       },
+      maintenance: {
+        title: 'طلب صيانة',
+        subtitle: 'أبلغ قسم الصيانة المختص في TruStay مباشرةً بأي مشكلة في الشقة.',
+        cardSubtitle: 'أبلغ قسم الصيانة المختص بأي عطل في الشقة',
+        categoryLabel: 'نوع المشكلة',
+        priorityLabel: 'مستوى الأهمية',
+        descriptionLabel: 'وصف المشكلة',
+        descriptionPlaceholder:
+          'مثال: التكييف في غرفة المعيشة لا يبرد جيداً، أو يوجد عطل في الإضاءة...',
+        photoLabel: 'إرفاق صورة (اختياري — JPG, PNG, PDF)',
+        photoHint: 'تساعد الفني على إحضار الأدوات المناسبة في الزيارة الأولى.',
+        allowEntryLabel: 'السماح لفني الصيانة بالدخول في حال عدم تواجدي',
+        contactNoteLabel: 'الوقت المناسب للزيارة / ملاحظات (اختياري)',
+        contactNotePlaceholder: 'مثال: متواجد بين 14:00 و 18:00، يرجى التواصل قبل الزيارة',
+        submitButton: 'إرسال إلى قسم الصيانة',
+        submittingButton: 'جارٍ إرسال الطلب...',
+        submittedSuccess: 'تم تسجيل طلب الصيانة وإرساله مباشرةً إلى قسم الصيانة المختص.',
+        myRequestsTitle: 'طلبات الصيانة الخاصة بك',
+        emptyRequests: 'لم يتم تسجيل أي طلبات صيانة لهذه الإقامة.',
+        departmentRoutedHint: 'تم التوجيه إلى قسم الصيانة',
+        categories: {
+          ac_cooling: 'التكييف والتبريد',
+          plumbing: 'السباكة والمياه',
+          electrical: 'الكهرباء والإضاءة',
+          wifi_tv_appliances: 'الواي فاي والتلفاز والأجهزة',
+          keyless_lock: 'القفل الذكي (Keyless)',
+          housekeeping: 'النظافة والترتيب',
+          other: 'أخرى',
+        },
+        priorities: {
+          normal: 'عادي',
+          high: 'مرتفع',
+          urgent: 'عاجل',
+        },
+        statuses: {
+          open: 'مفتوح',
+          in_progress: 'قيد المعالجة',
+          resolved: 'تم الحل',
+        },
+      },
     },
   },
 
@@ -674,6 +797,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       houseRules: 'Règlement intérieur',
       localTips: 'Conseils à Dubaï',
       checkout: 'Instructions de départ',
+      maintenance: 'Demande de maintenance',
     },
     stayMeta: {
       reservation: 'Réservation',
@@ -853,6 +977,47 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           'Vérifier le verrouillage Keyless de la porte principale',
         ],
       },
+      maintenance: {
+        title: 'Demande de maintenance',
+        subtitle: 'Signalez un problème directement au service de maintenance TruStay.',
+        cardSubtitle: 'Signaler un problème au service de maintenance',
+        categoryLabel: 'Catégorie du problème',
+        priorityLabel: 'Niveau de priorité',
+        descriptionLabel: 'Décrivez le problème',
+        descriptionPlaceholder:
+          'ex. La climatisation du salon ne refroidit pas suffisamment, ou lampe défectueuse...',
+        photoLabel: 'Joindre une photo (Optionnel — JPG, PNG, PDF)',
+        photoHint: 'Aide le technicien à préparer le matériel adapté.',
+        allowEntryLabel: 'Autoriser le technicien à entrer en mon absence',
+        contactNoteLabel: 'Créneau souhaité / Note (Optionnel)',
+        contactNotePlaceholder: 'ex. Disponible entre 14h00 et 18h00',
+        submitButton: 'Envoyer au service de maintenance',
+        submittingButton: 'Envoi en cours...',
+        submittedSuccess:
+          'Votre demande a été transmise directement au service de maintenance.',
+        myRequestsTitle: 'Vos demandes de maintenance',
+        emptyRequests: 'Aucune demande de maintenance enregistrée.',
+        departmentRoutedHint: 'Transmis au service Maintenance',
+        categories: {
+          ac_cooling: 'Climatisation',
+          plumbing: 'Plomberie & Eau',
+          electrical: 'Électricité & Éclairage',
+          wifi_tv_appliances: 'Wi-Fi, TV & Appareils',
+          keyless_lock: 'Serrure & Keyless',
+          housekeeping: 'Ménage & Propreté',
+          other: 'Autre',
+        },
+        priorities: {
+          normal: 'Normale',
+          high: 'Élevée',
+          urgent: 'Urgente',
+        },
+        statuses: {
+          open: 'Ouvert',
+          in_progress: 'En cours',
+          resolved: 'Résolu',
+        },
+      },
     },
   },
 
@@ -897,6 +1062,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       houseRules: 'हाउस नियम',
       localTips: 'दुबई स्थानीय सुझाव',
       checkout: 'चेक-आउट निर्देश',
+      maintenance: 'मेंटेनेंस अनुरोध',
     },
     stayMeta: {
       reservation: 'बुकिंग कोड',
@@ -1075,6 +1241,47 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
           'सेफ़, अलमारी और चार्जर जाँचें',
           'Keyless ऐप से मुख्य दरवाज़े का लॉक सुनिश्चित करें',
         ],
+      },
+      maintenance: {
+        title: 'मेंटेनेंस अनुरोध',
+        subtitle: 'किसी भी अपार्टमेंट समस्या की सूचना सीधे TruStay मेंटेनेंस विभाग को भेजें।',
+        cardSubtitle: 'अपार्टमेंट की समस्या सीधे मेंटेनेंस विभाग को रिपोर्ट करें',
+        categoryLabel: 'समस्या की श्रेणी',
+        priorityLabel: 'प्राथमिकता स्तर',
+        descriptionLabel: 'समस्या का विवरण लिखें',
+        descriptionPlaceholder:
+          'उदा. लिविंग रूम का A/C ठीक से ठंडा नहीं कर रहा, या बाथरूम लाइट नहीं जल रही...',
+        photoLabel: 'फ़ोटो संलग्न करें (वैकल्पिक — JPG, PNG, PDF)',
+        photoHint: 'तकनीशियन को पहली ही विज़िट में सही उपकरण लाने में मदद करता है।',
+        allowEntryLabel: 'मेरी अनुपस्थिति में तकनीशियन को प्रवेश की अनुमति दें',
+        contactNoteLabel: 'पसंदीदा समय / नोट (वैकल्पिक)',
+        contactNotePlaceholder: 'उदा. दोपहर 2 से शाम 6 के बीच उपलब्ध',
+        submitButton: 'मेंटेनेंस विभाग को भेजें',
+        submittingButton: 'अनुरोध भेजा जा रहा है...',
+        submittedSuccess:
+          'आपका मेंटेनेंस अनुरोध दर्ज कर लिया गया है और सीधे संबंधित विभाग को भेज दिया गया है।',
+        myRequestsTitle: 'आपके मेंटेनेंस अनुरोध',
+        emptyRequests: 'इस प्रवास के लिए कोई मेंटेनेंस अनुरोध दर्ज नहीं है।',
+        departmentRoutedHint: 'मेंटेनेंस विभाग को भेजा गया',
+        categories: {
+          ac_cooling: 'A/C और कूलिंग',
+          plumbing: 'प्लंबिंग और पानी',
+          electrical: 'बिजली और लाइटिंग',
+          wifi_tv_appliances: 'Wi-Fi, टीवी और उपकरण',
+          keyless_lock: 'डोर लॉक और Keyless',
+          housekeeping: 'हाउसकीपिंग और सफाई',
+          other: 'अन्य मेंटेनेंस',
+        },
+        priorities: {
+          normal: 'सामान्य',
+          high: 'उच्च',
+          urgent: 'अत्यावश्यक',
+        },
+        statuses: {
+          open: 'खुला',
+          in_progress: 'प्रगति पर',
+          resolved: 'हल हो गया',
+        },
       },
     },
   },

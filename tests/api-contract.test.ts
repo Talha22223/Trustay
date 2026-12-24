@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  GET as getAdminMaintenance,
+} from '@/app/api/admin/maintenance/route';
+import {
+  PATCH as patchAdminMaintenance,
+} from '@/app/api/admin/maintenance/[ticketId]/route';
+import {
   GET as getAdminSettings,
   PATCH as patchAdminSettings,
 } from '@/app/api/admin/settings/route';
@@ -10,6 +16,10 @@ import { GET as getSignedUrl } from '@/app/api/bookings/[id]/documents/[guestId]
 import { POST as registerGuest } from '@/app/api/bookings/[id]/guests/route';
 import { PATCH as patchIntake } from '@/app/api/bookings/[id]/intake/route';
 import { PATCH as patchLanguage } from '@/app/api/bookings/[id]/language/route';
+import {
+  GET as getMaintenanceRequests,
+  POST as postMaintenanceRequest,
+} from '@/app/api/bookings/[id]/maintenance/route';
 import {
   GET as getMessages,
   POST as postMessage,
@@ -659,5 +669,173 @@ describe('TruStay REST API Contract Tests', () => {
     };
     expect(getJson.settings.autoSendReceptionEmail).toBe(true);
     expect(getJson.settings.retentionDays).toBe(60);
+  });
+
+  it('gates maintenance requests before ID registration and routes submitted tickets with photo attachments to Maintenance Department and Admin Portal', async () => {
+    const created = await seedTestBooking('TS-2215-MAINT', 1);
+    const stayAuth = { 'X-Stay-Token': created.magicToken };
+    const adminAuth = { 'X-Admin-Api-Key': TEST_ADMIN_KEY };
+
+    // Blocked before ID registration
+    const blockedMaint = await postMaintenanceRequest(
+      new Request('http://localhost:3000/api/bookings/TS-2215-MAINT/maintenance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...stayAuth },
+        body: JSON.stringify({
+          category: 'ac_cooling',
+          priority: 'high',
+          description: 'Living room AC is blowing warm air.',
+        }),
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-MAINT' }) }
+    );
+    expect(blockedMaint.status).toBe(403);
+
+    // Register 1/1 valid guest ID to unlock apartment portal
+    const idUploadForm = new FormData();
+    idUploadForm.append(
+      'file',
+      new File([VALID_JPEG_BYTES], 'passport.jpg', { type: 'image/jpeg' })
+    );
+    const idDocRes = await uploadDocument(
+      new Request('http://localhost:3000/api/bookings/TS-2215-MAINT/documents', {
+        method: 'POST',
+        headers: stayAuth,
+        body: idUploadForm,
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-MAINT' }) }
+    );
+    const idDocJson = (await idDocRes.json()) as {
+      document: { storagePath: string; mimeType: 'image/jpeg'; sha256: string };
+    };
+    const guestRes = await registerGuest(
+      new Request('http://localhost:3000/api/bookings/TS-2215-MAINT/guests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...stayAuth },
+        body: JSON.stringify({
+          fullName: 'Nadia Hassan',
+          documentType: 'passport',
+          documentNumber: 'P98765432',
+          nationality: 'UAE',
+          dateOfBirth: '1991-04-12',
+          expiryDate: '2030-04-12',
+          documentStoragePath: idDocJson.document.storagePath,
+          documentMimeType: idDocJson.document.mimeType,
+          documentSha256: idDocJson.document.sha256,
+        }),
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-MAINT' }) }
+    );
+    expect(guestRes.status).toBe(201);
+
+    // Upload maintenance issue photo privately
+    const photoForm = new FormData();
+    photoForm.append(
+      'file',
+      new File([VALID_JPEG_BYTES], 'ac-thermostat.jpg', { type: 'image/jpeg' })
+    );
+    photoForm.append('category', 'maintenance');
+    const photoRes = await uploadDocument(
+      new Request('http://localhost:3000/api/bookings/TS-2215-MAINT/documents', {
+        method: 'POST',
+        headers: stayAuth,
+        body: photoForm,
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-MAINT' }) }
+    );
+    expect(photoRes.status).toBe(201);
+    const photoJson = (await photoRes.json()) as { documentId: string };
+
+    // Submit Maintenance Request
+    const maintRes = await postMaintenanceRequest(
+      new Request('http://localhost:3000/api/bookings/TS-2215-MAINT/maintenance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...stayAuth },
+        body: JSON.stringify({
+          category: 'ac_cooling',
+          priority: 'high',
+          description: 'Living room AC thermostat shows E4 error and is not cooling.',
+          allowEntryWhenAbsent: true,
+          preferredContactNote: 'Available after 16:00',
+          attachmentDocumentId: photoJson.documentId,
+          attachmentFileName: 'ac-thermostat.jpg',
+        }),
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-MAINT' }) }
+    );
+    expect(maintRes.status).toBe(201);
+    const maintJson = (await maintRes.json()) as {
+      ticket: {
+        id: string;
+        ticketNumber: string;
+        status: string;
+        departmentNotifiedEmail: string;
+        notificationChannels: string[];
+      };
+      chatMessage: { content: string };
+    };
+    expect(maintJson.ticket.ticketNumber).toMatch(/^MT-/);
+    expect(maintJson.ticket.status).toBe('open');
+    expect(maintJson.ticket.departmentNotifiedEmail).toBe('maintenance@trustay.ae');
+    expect(maintJson.ticket.notificationChannels).toEqual(
+      expect.arrayContaining(['ops_portal', 'email'])
+    );
+    expect(maintJson.chatMessage.content).toContain(maintJson.ticket.ticketNumber);
+
+    // Email dispatched directly to Maintenance Dept with photo attached
+    expect(emailTransport.sentMessages).toHaveLength(1);
+    expect(emailTransport.sentMessages[0]!.to).toBe('maintenance@trustay.ae');
+    expect(emailTransport.sentMessages[0]!.attachments).toHaveLength(1);
+
+    // Guest can list their own booking tickets
+    const guestListRes = await getMaintenanceRequests(
+      new Request('http://localhost:3000/api/bookings/TS-2215-MAINT/maintenance', {
+        headers: stayAuth,
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-MAINT' }) }
+    );
+    expect(guestListRes.status).toBe(200);
+    expect(((await guestListRes.json()) as { requests: unknown[] }).requests).toHaveLength(
+      1
+    );
+
+    // Admin Maintenance Dept sees ticket and resolves it with staff note
+    const adminListRes = await getAdminMaintenance(
+      new Request('http://localhost:3000/api/admin/maintenance?status=open', {
+        headers: adminAuth,
+      })
+    );
+    expect(adminListRes.status).toBe(200);
+    const adminListJson = (await adminListRes.json()) as {
+      requests: Array<{ id: string; unitName: string; reservationCode: string }>;
+    };
+    expect(adminListJson.requests).toHaveLength(1);
+    expect(adminListJson.requests[0]!.unitName).toBe('2215 Damac Maison Prive B');
+
+    const resolveTicketRes = await patchAdminMaintenance(
+      new Request(
+        `http://localhost:3000/api/admin/maintenance/${maintJson.ticket.id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...adminAuth },
+          body: JSON.stringify({
+            status: 'resolved',
+            assignedTo: 'tech@trustay.ae',
+            staffNotes: 'Replaced AC filter and reset thermostat.',
+          }),
+        }
+      ),
+      { params: Promise.resolve({ ticketId: maintJson.ticket.id }) }
+    );
+    expect(resolveTicketRes.status).toBe(200);
+    const resolvedTicketJson = (await resolveTicketRes.json()) as {
+      ticket: { status: string; resolvedAt: string | null };
+      chatMessage: { content: string };
+    };
+    expect(resolvedTicketJson.ticket.status).toBe('resolved');
+    expect(resolvedTicketJson.ticket.resolvedAt).toBeTruthy();
+    expect(resolvedTicketJson.chatMessage.content).toContain(
+      'Replaced AC filter and reset thermostat.'
+    );
   });
 });

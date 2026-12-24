@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   IdCard,
   KeyRound,
@@ -16,6 +17,7 @@ import {
   Settings,
   ShieldCheck,
   Trash2,
+  Wrench,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { PropertyRagCms } from '@/components/admin/PropertyRagCms';
@@ -24,10 +26,12 @@ import {
   type StaffGuestDetail,
 } from '@/components/admin/SideBySideIdVerifier';
 import type {
+  AdminMaintenanceRequestView,
   AdminSettingsRecord,
   BookingRecord,
   IntakeEvaluation,
   KeylessOpsCard,
+  MaintenanceStatus,
   OpsAlertRecord,
   PublicBookingDocumentView,
   ReceptionDispatchRecord,
@@ -54,7 +58,7 @@ type PipelineFilter =
   | 'det_pending'
   | 'takeover';
 
-type AdminTab = 'pipeline' | 'cms' | 'settings';
+type AdminTab = 'pipeline' | 'maintenance' | 'cms' | 'settings';
 
 export function OpsDashboard() {
   const [adminKey, setAdminKey] = useState('');
@@ -63,9 +67,14 @@ export function OpsDashboard() {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('pipeline');
   const [filter, setFilter] = useState<PipelineFilter>('all');
+  const [maintFilter, setMaintFilter] = useState<'all' | MaintenanceStatus>('all');
 
   const [pipeline, setPipeline] = useState<PipelineRow[]>([]);
   const [alerts, setAlerts] = useState<OpsAlertRecord[]>([]);
+  const [maintenanceTickets, setMaintenanceTickets] = useState<
+    AdminMaintenanceRequestView[]
+  >([]);
+  const [ticketNotesDraft, setTicketNotesDraft] = useState<Record<string, string>>({});
   const [settings, setSettings] = useState<AdminSettingsRecord | null>(null);
   const [verifyingRow, setVerifyingRow] = useState<PipelineRow | null>(null);
 
@@ -110,9 +119,10 @@ export function OpsDashboard() {
           'X-Admin-Api-Key': keyToUse,
           'X-Staff-Email': staffEmail,
         };
-        const [pipeRes, settingsRes] = await Promise.all([
+        const [pipeRes, settingsRes, maintRes] = await Promise.all([
           fetch(`/api/admin/pipeline${buildFilterQuery(activeFilter)}`, { headers }),
           fetch('/api/admin/settings', { headers }),
+          fetch('/api/admin/maintenance', { headers }),
         ]);
 
         const pipeJson = (await pipeRes.json()) as {
@@ -129,6 +139,13 @@ export function OpsDashboard() {
         };
         if (settingsRes.ok && settingsJson.settings) {
           setSettings(settingsJson.settings);
+        }
+
+        const maintJson = (await maintRes.json().catch(() => ({}))) as {
+          requests?: AdminMaintenanceRequestView[];
+        };
+        if (maintRes.ok && maintJson.requests) {
+          setMaintenanceTickets(maintJson.requests);
         }
 
         setPipeline(pipeJson.pipeline);
@@ -290,6 +307,71 @@ export function OpsDashboard() {
     }
   }
 
+  async function handleUpdateMaintenanceStatus(
+    ticketId: string,
+    status: MaintenanceStatus
+  ): Promise<void> {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const note = ticketNotesDraft[ticketId]?.trim();
+      const res = await fetch(
+        `/api/admin/maintenance/${encodeURIComponent(ticketId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...adminHeaders,
+          },
+          body: JSON.stringify({
+            status,
+            assignedTo: staffEmail,
+            ...(note ? { staffNotes: note } : {}),
+            notifyGuest: true,
+          }),
+        }
+      );
+      const json = (await res.json()) as {
+        ticket?: { ticketNumber: string; status: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.ticket) {
+        throw new Error(json.error?.message || 'Failed to update maintenance ticket.');
+      }
+      setStatusMessage(
+        `Updated ${json.ticket.ticketNumber} to "${json.ticket.status.replace('_', ' ')}" and notified guest.`
+      );
+      await loadPipeline(adminKey);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Ticket update failed.');
+    }
+  }
+
+  async function handleViewMaintenanceAttachment(
+    bookingId: string,
+    documentId: string
+  ): Promise<void> {
+    setErrorMessage(null);
+    try {
+      const res = await fetch(
+        `/api/bookings/${encodeURIComponent(bookingId)}/documents/${encodeURIComponent(
+          documentId
+        )}/signed-url`,
+        { headers: adminHeaders }
+      );
+      const json = (await res.json()) as {
+        signedUrl?: string;
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.signedUrl) {
+        throw new Error(json.error?.message || 'Unable to open maintenance photo.');
+      }
+      window.open(json.signedUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to open photo.');
+    }
+  }
+
   async function handleSaveSettings(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     if (!settings) return;
@@ -306,6 +388,8 @@ export function OpsDashboard() {
           retentionDays: settings.retentionDays,
           opsAlertEmail: settings.opsAlertEmail || null,
           opsWhatsappNumber: settings.opsWhatsappNumber || null,
+          maintenanceEmail: settings.maintenanceEmail || null,
+          maintenanceWhatsappNumber: settings.maintenanceWhatsappNumber || null,
           updatedBy: staffEmail,
         }),
       });
@@ -458,6 +542,13 @@ export function OpsDashboard() {
               {(
                 [
                   ['pipeline', 'Bookings Pipeline & Verification', IdCard],
+                  [
+                    'maintenance',
+                    `Maintenance Dept (${
+                      maintenanceTickets.filter((m) => m.status !== 'resolved').length
+                    })`,
+                    Wrench,
+                  ],
                   ['cms', 'Property & RAG CMS', Building2],
                   ['settings', 'Retention & Policy Settings', Settings],
                 ] as const
@@ -693,7 +784,198 @@ export function OpsDashboard() {
               </section>
             )}
 
-            {/* TAB 2: PROPERTY & RAG CMS */}
+            {/* TAB 2: MAINTENANCE DEPARTMENT QUEUE */}
+            {activeTab === 'maintenance' && (
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        ['all', 'All Tickets'],
+                        ['open', 'Open'],
+                        ['in_progress', 'In Progress'],
+                        ['resolved', 'Resolved'],
+                      ] as const
+                    ).map(([mKey, label]) => (
+                      <button
+                        key={mKey}
+                        type="button"
+                        onClick={() => setMaintFilter(mKey)}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                          maintFilter === mKey
+                            ? 'bg-[#B8860B] text-white'
+                            : 'border border-[#E9DEC9] bg-white text-[#5A4D3F] hover:border-[#C59B27]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-[#665B4C]">
+                    Routing Email:{' '}
+                    <span className="font-mono font-semibold text-[#1F1A14]">
+                      {settings?.maintenanceEmail ||
+                        settings?.opsAlertEmail ||
+                        'Unit Reception Email'}
+                    </span>
+                  </p>
+                </div>
+
+                {maintenanceTickets.filter((m) =>
+                  maintFilter === 'all' ? true : m.status === maintFilter
+                ).length === 0 ? (
+                  <div className="rounded-2xl border border-[#E9DEC9] bg-white p-8 text-center text-xs text-[#665B4C]">
+                    No maintenance tickets matching this filter.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {maintenanceTickets
+                      .filter((m) =>
+                        maintFilter === 'all' ? true : m.status === maintFilter
+                      )
+                      .map((ticket) => (
+                        <div
+                          key={ticket.id}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-[#E9DEC9] bg-white p-4 shadow-xs"
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono text-sm font-bold text-[#1F1A14]">
+                                {ticket.ticketNumber}
+                              </span>
+                              <div className="flex flex-wrap gap-1.5">
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase ${
+                                    ticket.priority === 'urgent'
+                                      ? 'bg-red-100 text-red-800'
+                                      : ticket.priority === 'high'
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : 'bg-[#F6ECCE] text-[#7A5907]'
+                                  }`}
+                                >
+                                  {ticket.priority}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                                    ticket.status === 'resolved'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : ticket.status === 'in_progress'
+                                        ? 'bg-[#FEF3D6] text-[#8B6208]'
+                                        : 'bg-slate-100 text-slate-800'
+                                  }`}
+                                >
+                                  {ticket.status.replace('_', ' ')}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="rounded-xl bg-[#FBF8F3] p-3 text-xs space-y-1">
+                              <p className="font-semibold text-[#1F1A14]">
+                                {ticket.unitName} ·{' '}
+                                <span className="font-mono">{ticket.reservationCode}</span>
+                              </p>
+                              <p className="text-[11px] text-[#665B4C]">
+                                Category:{' '}
+                                <span className="font-semibold uppercase text-[#8C6D1F]">
+                                  {ticket.category.replaceAll('_', ' ')}
+                                </span>{' '}
+                                · Entry if absent:{' '}
+                                <span className="font-semibold text-[#1F1A14]">
+                                  {ticket.allowEntryWhenAbsent ? 'Allowed' : 'Contact first'}
+                                </span>
+                              </p>
+                              <p className="text-[11px] text-[#665B4C]">
+                                Guest: {ticket.guestPhone ?? 'No phone'} ·{' '}
+                                {ticket.guestEmail ?? 'No email'}
+                              </p>
+                              {ticket.preferredContactNote && (
+                                <p className="text-[11px] text-[#5A4D3F]">
+                                  Access Note: {ticket.preferredContactNote}
+                                </p>
+                              )}
+                            </div>
+
+                            <p className="text-xs leading-relaxed text-[#1F1A14]">
+                              {ticket.description}
+                            </p>
+
+                            {ticket.attachmentDocumentId && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleViewMaintenanceAttachment(
+                                    ticket.bookingId,
+                                    ticket.attachmentDocumentId!
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFC98E] bg-[#F6ECCE]/70 px-3 py-1.5 text-xs font-semibold text-[#7A5907] hover:bg-[#EEDEA8]"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                <span>
+                                  View Attached Photo ({ticket.attachmentFileName ?? 'file'})
+                                </span>
+                              </button>
+                            )}
+
+                            <input
+                              type="text"
+                              value={ticketNotesDraft[ticket.id] ?? ticket.staffNotes ?? ''}
+                              onChange={(e) =>
+                                setTicketNotesDraft((prev) => ({
+                                  ...prev,
+                                  [ticket.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Technician note / ETA (sent to guest when updated)"
+                              className="w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-xs text-[#1F1A14]"
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE6D6] pt-2.5">
+                            <span className="text-[10.5px] text-[#665B4C]">
+                              Notified:{' '}
+                              {ticket.notificationChannels.join(', ') || 'ops_portal'}
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {ticket.status !== 'in_progress' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleUpdateMaintenanceStatus(
+                                      ticket.id,
+                                      'in_progress'
+                                    )
+                                  }
+                                  className="rounded-xl border border-[#DFC98E] bg-[#F6ECCE] px-3 py-1.5 text-xs font-semibold text-[#7A5907] hover:bg-[#EEDEA8]"
+                                >
+                                  Mark In Progress
+                                </button>
+                              )}
+                              {ticket.status !== 'resolved' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleUpdateMaintenanceStatus(
+                                      ticket.id,
+                                      'resolved'
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>Mark Resolved</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* TAB 3: PROPERTY & RAG CMS */}
             {activeTab === 'cms' && (
               <PropertyRagCms
                 adminHeaders={adminHeaders}
@@ -774,6 +1056,40 @@ export function OpsDashboard() {
                         setSettings({
                           ...settings,
                           opsWhatsappNumber: e.target.value || null,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold">
+                      Maintenance Department Email
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="maintenance@trustay.ae"
+                      value={settings.maintenanceEmail ?? ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          maintenanceEmail: e.target.value || null,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold">
+                      Maintenance Department WhatsApp
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="+971501234567"
+                      value={settings.maintenanceWhatsappNumber ?? ''}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          maintenanceWhatsappNumber: e.target.value || null,
                         })
                       }
                       className="mt-1 w-full rounded-xl border border-[#E9DEC9] bg-[#FBF8F3] px-3 py-2 text-sm"

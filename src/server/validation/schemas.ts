@@ -4,6 +4,9 @@ import {
   BOOKING_SOURCES,
   BOOKING_STATUSES,
   DOCUMENT_TYPES,
+  MAINTENANCE_CATEGORIES,
+  MAINTENANCE_PRIORITIES,
+  MAINTENANCE_STATUSES,
   SUPPORTED_LANGUAGES,
   UPLOAD_CATEGORIES,
 } from '@/types/domain';
@@ -462,12 +465,44 @@ export const createBookingSchema = z
     message: 'checkOutDate must be strictly after checkInDate.',
   });
 
+export const createMaintenanceRequestSchema = z.object({
+  category: z.enum(MAINTENANCE_CATEGORIES),
+  priority: z.enum(MAINTENANCE_PRIORITIES).default('normal'),
+  description: z
+    .string()
+    .trim()
+    .min(5, 'Please provide a brief description of the maintenance issue (at least 5 characters).')
+    .max(2000),
+  allowEntryWhenAbsent: z.boolean().default(false),
+  preferredContactNote: z.string().trim().max(300).nullable().optional(),
+  attachmentDocumentId: z.string().uuid().nullable().optional(),
+  attachmentFileName: z.string().trim().max(255).nullable().optional(),
+  language: languageSchema.optional(),
+});
+
+export const updateMaintenanceRequestSchema = z
+  .object({
+    status: z.enum(MAINTENANCE_STATUSES).optional(),
+    assignedTo: z.string().trim().max(120).nullable().optional(),
+    staffNotes: z.string().trim().max(2000).nullable().optional(),
+    notifyGuest: z.boolean().default(true),
+  })
+  .refine(
+    (data) =>
+      data.status !== undefined ||
+      data.assignedTo !== undefined ||
+      data.staffNotes !== undefined,
+    { message: 'At least one maintenance update field must be provided.' }
+  );
+
 export const updateAdminSettingsSchema = z
   .object({
     autoSendReceptionEmail: z.boolean().optional(),
     retentionDays: z.number().int().min(7).max(365).optional(),
     opsAlertEmail: z.string().email().nullable().optional(),
     opsWhatsappNumber: z.string().trim().min(7).max(30).nullable().optional(),
+    maintenanceEmail: z.string().email().nullable().optional(),
+    maintenanceWhatsappNumber: z.string().trim().min(7).max(30).nullable().optional(),
     updatedBy: z.string().trim().min(1).max(120).optional(),
   })
   .refine(
@@ -475,7 +510,9 @@ export const updateAdminSettingsSchema = z
       data.autoSendReceptionEmail !== undefined ||
       data.retentionDays !== undefined ||
       data.opsAlertEmail !== undefined ||
-      data.opsWhatsappNumber !== undefined,
+      data.opsWhatsappNumber !== undefined ||
+      data.maintenanceEmail !== undefined ||
+      data.maintenanceWhatsappNumber !== undefined,
     { message: 'At least one admin setting must be provided.' }
   );
 

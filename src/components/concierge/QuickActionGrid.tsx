@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowRight,
   CalendarCheck,
   Car,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   MapPin,
   Waves,
   Wifi,
+  Wrench,
 } from 'lucide-react';
 import { TRANSLATIONS } from '@/lib/i18n/translations';
 import type { IntakeEvaluation, Language } from '@/types/domain';
@@ -25,12 +27,14 @@ export type QuickActionId =
   | 'facilities'
   | 'houseRules'
   | 'localTips'
-  | 'checkout';
+  | 'checkout'
+  | 'maintenance';
 
 interface QuickActionGridProps {
   language: Language;
   intake: IntakeEvaluation;
   propertyDetailsUnlocked: boolean;
+  openMaintenanceCount?: number;
   onSelectAction: (action: QuickActionId) => void;
   className?: string;
 }
@@ -54,10 +58,12 @@ export function QuickActionGrid({
   language,
   intake,
   propertyDetailsUnlocked,
+  openMaintenanceCount = 0,
   onSelectAction,
   className = '',
 }: QuickActionGridProps) {
   const t = TRANSLATIONS[language];
+  const maintenanceLocked = !propertyDetailsUnlocked;
 
   return (
     <section
@@ -122,6 +128,63 @@ export function QuickActionGrid({
           </button>
         );
       })}
+
+      {/* Full-Width Maintenance Request Action Card (routes directly to Maintenance Department) */}
+      <button
+        type="button"
+        onClick={() => onSelectAction('maintenance')}
+        data-locked={maintenanceLocked ? 'true' : 'false'}
+        className={`group relative col-span-3 flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-start transition duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B8860B] ${
+          maintenanceLocked
+            ? 'border-[#EAE1D0] bg-[#F7F2E9]/90 opacity-85 shadow-none hover:border-[#D7C49E]'
+            : 'border-[#E6D6B8] bg-white/95 shadow-[0_2px_10px_rgba(31,26,20,0.05)] hover:border-[#C59B27] hover:shadow-[0_4px_14px_rgba(184,134,11,0.14)]'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
+              maintenanceLocked
+                ? 'bg-[#EFE8DB] text-[#9A8B74]'
+                : 'bg-[#FBF8F3] text-[#B8860B] group-hover:bg-[#F6ECCE] group-hover:text-[#986D05]'
+            }`}
+          >
+            <Wrench className="h-5 w-5 stroke-[1.8]" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-xs font-bold ${
+                  maintenanceLocked ? 'text-[#6D6150]' : 'text-[#1F1A14]'
+                }`}
+              >
+                {t.actions.maintenance}
+              </span>
+              {!maintenanceLocked && openMaintenanceCount > 0 && (
+                <span className="rounded-full bg-[#FEF3D6] px-2 py-0.5 text-[10px] font-bold text-[#8B6208]">
+                  {openMaintenanceCount}
+                </span>
+              )}
+            </div>
+            <p className="truncate text-[11px] text-[#6D6150]">
+              {t.modals.maintenance.cardSubtitle}
+            </p>
+          </div>
+        </div>
+        {maintenanceLocked ? (
+          <span
+            title={t.idGate.lockedPill}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EFE6D6] text-[#8E7C60]"
+            aria-hidden="true"
+          >
+            <Lock className="h-3 w-3" />
+          </span>
+        ) : (
+          <ArrowRight
+            className="h-4 w-4 shrink-0 text-[#B8860B] transition group-hover:translate-x-0.5 rtl:rotate-180"
+            aria-hidden="true"
+          />
+        )}
+      </button>
     </section>
   );
 }

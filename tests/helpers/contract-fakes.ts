@@ -3,6 +3,7 @@ import type {
   CreateBookingDocumentRepoInput,
   CreateBookingRepoInput,
   CreateGuestRepoInput,
+  CreateMaintenanceRequestRepoInput,
   CreateMessageRepoInput,
   CreateOpsAlertRepoInput,
   CreatePreArrivalReminderRepoInput,
@@ -15,6 +16,7 @@ import type {
   UpdateAdminSettingsRepoInput,
   UpdateBookingIntakeRepoInput,
   UpdateGuestRepoInput,
+  UpdateMaintenanceRequestRepoInput,
   UpdateReceptionDispatchRepoInput,
   UpdateUnitCmsRepoInput,
 } from '@/server/db/repository';
@@ -50,6 +52,8 @@ import type {
   BookingStatus,
   GuestRecord,
   Language,
+  MaintenanceRequestRecord,
+  MaintenanceStatus,
   MessageRecord,
   OcrStatus,
   OpsAlertRecord,
@@ -126,6 +130,7 @@ export class ContractTestRepository implements TruStayRepository {
   public bookingDocuments = new Map<string, BookingDocumentRecord>();
   public preArrivalReminders = new Map<string, PreArrivalReminderRecord>();
   public opsAlerts = new Map<string, OpsAlertRecord>();
+  public maintenanceRequests = new Map<string, MaintenanceRequestRecord>();
   public staffSessions = new Map<string, StaffSessionRecord>();
   public messages = new Map<string, MessageRecord>();
   public auditLogs: AuditLogInput[] = [];
@@ -141,6 +146,8 @@ export class ContractTestRepository implements TruStayRepository {
       retentionDays: 90,
       opsAlertEmail: 'ops@trustay.ae',
       opsWhatsappNumber: '+971500000000',
+      maintenanceEmail: 'maintenance@trustay.ae',
+      maintenanceWhatsappNumber: '+971500000001',
       updatedBy: 'test-init',
       createdAt: now,
       updatedAt: now,
@@ -155,6 +162,7 @@ export class ContractTestRepository implements TruStayRepository {
     const pdfsSnap = structuredClone(this.bookingDocuments);
     const remindersSnap = structuredClone(this.preArrivalReminders);
     const alertsSnap = structuredClone(this.opsAlerts);
+    const maintenanceSnap = structuredClone(this.maintenanceRequests);
     const sessionsSnap = structuredClone(this.staffSessions);
     const messagesSnap = structuredClone(this.messages);
     const auditsSnap = structuredClone(this.auditLogs);
@@ -170,6 +178,7 @@ export class ContractTestRepository implements TruStayRepository {
       this.bookingDocuments = pdfsSnap;
       this.preArrivalReminders = remindersSnap;
       this.opsAlerts = alertsSnap;
+      this.maintenanceRequests = maintenanceSnap;
       this.staffSessions = sessionsSnap;
       this.messages = messagesSnap;
       this.auditLogs = auditsSnap;
@@ -869,6 +878,86 @@ export class ContractTestRepository implements TruStayRepository {
       .map((a) => structuredClone(a));
   }
 
+  async createMaintenanceRequest(
+    input: CreateMaintenanceRequestRepoInput
+  ): Promise<MaintenanceRequestRecord> {
+    const now = new Date().toISOString();
+    const record: MaintenanceRequestRecord = {
+      id: crypto.randomUUID(),
+      ticketNumber: input.ticketNumber,
+      bookingId: input.bookingId,
+      unitId: input.unitId,
+      category: input.category,
+      priority: input.priority,
+      description: input.description,
+      allowEntryWhenAbsent: input.allowEntryWhenAbsent,
+      preferredContactNote: input.preferredContactNote ?? null,
+      attachmentDocumentId: input.attachmentDocumentId ?? null,
+      attachmentFileName: input.attachmentFileName ?? null,
+      departmentNotifiedEmail: input.departmentNotifiedEmail ?? null,
+      notificationChannels: [...(input.notificationChannels ?? [])],
+      status: 'open',
+      assignedTo: null,
+      staffNotes: null,
+      resolvedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.maintenanceRequests.set(record.id, record);
+    return structuredClone(record);
+  }
+
+  async findMaintenanceRequestById(
+    ticketId: string
+  ): Promise<MaintenanceRequestRecord | null> {
+    const found = this.maintenanceRequests.get(ticketId);
+    return found ? structuredClone(found) : null;
+  }
+
+  async listMaintenanceRequestsByBookingId(
+    bookingId: string
+  ): Promise<MaintenanceRequestRecord[]> {
+    return Array.from(this.maintenanceRequests.values())
+      .filter((r) => r.bookingId === bookingId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => structuredClone(r));
+  }
+
+  async listAllMaintenanceRequests(filter?: {
+    status?: MaintenanceStatus;
+  }): Promise<MaintenanceRequestRecord[]> {
+    return Array.from(this.maintenanceRequests.values())
+      .filter((r) => (!filter?.status ? true : r.status === filter.status))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => structuredClone(r));
+  }
+
+  async updateMaintenanceRequest(
+    ticketId: string,
+    input: UpdateMaintenanceRequestRepoInput
+  ): Promise<MaintenanceRequestRecord> {
+    const existing = this.maintenanceRequests.get(ticketId);
+    if (!existing) {
+      throw new AppError(
+        ERROR_CODES.MAINTENANCE_REQUEST_NOT_FOUND,
+        'Maintenance request not found.',
+        404
+      );
+    }
+    if (input.status !== undefined) existing.status = input.status;
+    if (input.assignedTo !== undefined) existing.assignedTo = input.assignedTo;
+    if (input.staffNotes !== undefined) existing.staffNotes = input.staffNotes;
+    if (input.resolvedAt !== undefined) existing.resolvedAt = input.resolvedAt;
+    if (input.departmentNotifiedEmail !== undefined) {
+      existing.departmentNotifiedEmail = input.departmentNotifiedEmail;
+    }
+    if (input.notificationChannels !== undefined) {
+      existing.notificationChannels = [...input.notificationChannels];
+    }
+    existing.updatedAt = new Date().toISOString();
+    return structuredClone(existing);
+  }
+
   async createStaffSession(
     input: CreateStaffSessionRepoInput
   ): Promise<StaffSessionRecord> {
@@ -956,6 +1045,12 @@ export class ContractTestRepository implements TruStayRepository {
     }
     if (input.opsWhatsappNumber !== undefined) {
       this.adminSettings.opsWhatsappNumber = input.opsWhatsappNumber;
+    }
+    if (input.maintenanceEmail !== undefined) {
+      this.adminSettings.maintenanceEmail = input.maintenanceEmail;
+    }
+    if (input.maintenanceWhatsappNumber !== undefined) {
+      this.adminSettings.maintenanceWhatsappNumber = input.maintenanceWhatsappNumber;
     }
     if (input.updatedBy !== undefined) {
       this.adminSettings.updatedBy = input.updatedBy;

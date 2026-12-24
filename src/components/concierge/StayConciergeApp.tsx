@@ -390,6 +390,9 @@ export function StayConciergeApp({
   const propertyDetailsUnlocked = Boolean(
     stay.propertyDetailsUnlocked && stay.intake.isIdRegistrationComplete
   );
+  const openMaintenanceCount = (stay.maintenanceRequests ?? []).filter(
+    (req) => req.status !== 'resolved'
+  ).length;
   const activeSuggestedPrompts = propertyDetailsUnlocked
     ? t.desktop.suggestedPrompts
     : t.idGate.lockedSuggestedPrompts;
@@ -526,6 +529,7 @@ export function StayConciergeApp({
                 language={language}
                 intake={stay.intake}
                 propertyDetailsUnlocked={propertyDetailsUnlocked}
+                openMaintenanceCount={openMaintenanceCount}
                 onSelectAction={(action) => setActiveAction(action)}
                 className="lg:gap-3 lg:px-0 lg:py-0"
               />

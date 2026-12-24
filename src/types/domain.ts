@@ -52,6 +52,52 @@ export const BOOKING_DOCUMENT_TYPES = [
 ] as const;
 export type BookingDocumentType = (typeof BOOKING_DOCUMENT_TYPES)[number];
 
+export const MAINTENANCE_CATEGORIES = [
+  'ac_cooling',
+  'plumbing',
+  'electrical',
+  'wifi_tv_appliances',
+  'keyless_lock',
+  'housekeeping',
+  'other',
+] as const;
+export type MaintenanceCategory = (typeof MAINTENANCE_CATEGORIES)[number];
+
+export const MAINTENANCE_PRIORITIES = ['normal', 'high', 'urgent'] as const;
+export type MaintenancePriority = (typeof MAINTENANCE_PRIORITIES)[number];
+
+export const MAINTENANCE_STATUSES = ['open', 'in_progress', 'resolved'] as const;
+export type MaintenanceStatus = (typeof MAINTENANCE_STATUSES)[number];
+
+export interface MaintenanceRequestRecord {
+  id: string;
+  ticketNumber: string;
+  bookingId: string;
+  unitId: string;
+  category: MaintenanceCategory;
+  priority: MaintenancePriority;
+  description: string;
+  allowEntryWhenAbsent: boolean;
+  preferredContactNote: string | null;
+  attachmentDocumentId: string | null;
+  attachmentFileName: string | null;
+  departmentNotifiedEmail: string | null;
+  notificationChannels: string[];
+  status: MaintenanceStatus;
+  assignedTo: string | null;
+  staffNotes: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminMaintenanceRequestView extends MaintenanceRequestRecord {
+  reservationCode: string;
+  unitName: string;
+  guestEmail: string | null;
+  guestPhone: string | null;
+}
+
 export interface FacilityItem {
   name: string;
   floor: string;
@@ -317,6 +363,8 @@ export interface AdminSettingsRecord {
   retentionDays: number;
   opsAlertEmail: string | null;
   opsWhatsappNumber: string | null;
+  maintenanceEmail: string | null;
+  maintenanceWhatsappNumber: string | null;
   updatedBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -379,7 +427,8 @@ export type OpsAlertType =
   | 'human_request'
   | 'low_confidence'
   | 'keyless_provisioning'
-  | 'det_registration';
+  | 'det_registration'
+  | 'maintenance_request';
 
 export type OpsAlertSeverity = 'critical' | 'high' | 'medium' | 'info';
 export type OpsAlertStatus = 'pending' | 'sent' | 'partial' | 'failed' | 'acknowledged';
@@ -465,4 +514,5 @@ export interface StayBundle {
   propertyDetailsUnlocked: boolean;
   documents?: PublicBookingDocumentView[];
   receptionDispatch?: ReceptionDispatchRecord | null;
+  maintenanceRequests?: MaintenanceRequestRecord[];
 }
