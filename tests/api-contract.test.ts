@@ -292,11 +292,24 @@ describe('TruStay REST API Contract Tests', () => {
       new Request('http://localhost:3000/api/bookings/TS-2215-FLOW/language', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...stayAuth },
-        body: JSON.stringify({ preferredLang: 'hi' }),
+        body: JSON.stringify({ preferredLang: 'ru' }),
       }),
       { params: Promise.resolve({ id: 'TS-2215-FLOW' }) }
     );
     expect(langRes.status).toBe(200);
+    const ruLangJson = (await langRes.json()) as { booking: { preferredLang: string } };
+    expect(ruLangJson.booking.preferredLang).toBe('ru');
+
+    const urLangRes = await patchLanguage(
+      new Request('http://localhost:3000/api/bookings/TS-2215-FLOW/language', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...stayAuth },
+        body: JSON.stringify({ preferredLang: 'ur' }),
+      }),
+      { params: Promise.resolve({ id: 'TS-2215-FLOW' }) }
+    );
+    expect(urLangRes.status).toBe(200);
+    expect(((await urLangRes.json()) as { booking: { preferredLang: string } }).booking.preferredLang).toBe('ur');
 
     const badEmailRes = await patchIntake(
       new Request('http://localhost:3000/api/bookings/TS-2215-FLOW/intake', {

@@ -613,15 +613,7 @@ export function StayConciergeApp({
                 {stay.booking.needsStaffTakeover && (
                   <div className="order-1 mx-4 flex items-start gap-2 rounded-2xl border border-[#DFC06C] bg-[#FEF6DF] px-3.5 py-2.5 text-start text-xs font-medium text-[#6B4A06] lg:order-none lg:mx-0">
                     <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#B8860B]" />
-                    <span>
-                      {language === 'ar'
-                        ? 'تم إشعار فريق عمليات TruStay وتفعيل متابعة الموظف المختص لهذه المحادثة.'
-                        : language === 'fr'
-                          ? "L'équipe TruStay Operations a été alertée et reprend votre dossier en direct."
-                          : language === 'hi'
-                            ? 'TruStay ऑपरेशंस टीम को अलर्ट भेज दिया गया है और स्टाफ सहायता सक्रिय है।'
-                            : 'TruStay Operations has been alerted — this thread is flagged for direct human staff takeover.'}
-                    </span>
+                    <span>{t.staffTakeoverBanner}</span>
                   </div>
                 )}
 

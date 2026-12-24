@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
+import { formatPdfDeliveryMessage } from '@/lib/i18n/server-messages';
 import { getEnv } from '@/server/config/env';
 import type { TruStayRepository } from '@/server/db/repository';
 import { AppError, ERROR_CODES } from '@/server/errors/app-error';
@@ -523,25 +524,7 @@ function buildPdfChatDeliveryMessage(params: {
   totalAed: number;
   nights: number;
 }): string {
-  const { language, invoiceNumber, unitName, totalAed, nights } = params;
-  if (language === 'ar') {
-    return `تم إصدار اتفاقية الحجز والفاتورة الضريبية (${invoiceNumber}) لإقامتك في ${unitName} (${nights} ليلة — الإجمالي AED ${totalAed.toFixed(
-      2
-    )}). يمكنك تحميل نسخة PDF عبر الرابط المؤمّن أدناه (صالح لمدة 15 دقيقة).`;
-  }
-  if (language === 'fr') {
-    return `Votre contrat de séjour et facture fiscale (${invoiceNumber}) pour ${unitName} (${nights} nuit(s) — Total AED ${totalAed.toFixed(
-      2
-    )}) est prêt. Utilisez le bouton sécurisé ci-dessous pour télécharger votre PDF (lien signé valable 15 minutes).`;
-  }
-  if (language === 'hi') {
-    return `${unitName} (${nights} रातें — कुल AED ${totalAed.toFixed(
-      2
-    )}) के लिए आपका बुकिंग अनुबंध और टैक्स इनवॉइस (${invoiceNumber}) तैयार है। नीचे दिए सुरक्षित बटन से PDF डाउनलोड करें (15-मिनट वैध साइन लिंक)।`;
-  }
-  return `Your TruStay Booking Agreement & Tax Invoice (${invoiceNumber}) for ${unitName} (${nights} night(s) — Total AED ${totalAed.toFixed(
-    2
-  )}) is ready. Tap the secure button below to download your PDF via a 15-minute encrypted link.`;
+  return formatPdfDeliveryMessage(params);
 }
 
 export function sanitizeBookingDocumentForClient(

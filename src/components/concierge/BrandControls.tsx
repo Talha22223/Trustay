@@ -1,7 +1,7 @@
 'use client';
 
-import { ChevronDown, Globe } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Globe, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LANGUAGE_OPTIONS } from '@/lib/i18n/translations';
 import type { Language } from '@/types/domain';
 
@@ -97,14 +97,28 @@ export function LanguageSwitcher({
   className = '',
 }: LanguageSwitcherProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
   const currentOption =
     LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0]!;
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return LANGUAGE_OPTIONS;
+    return LANGUAGE_OPTIONS.filter(
+      (opt) =>
+        opt.englishName.toLowerCase().includes(q) ||
+        opt.nativeLabel.toLowerCase().includes(q) ||
+        opt.shortLabel.toLowerCase().includes(q) ||
+        opt.code.toLowerCase().includes(q)
+    );
+  }, [query]);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent): void {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
+        setQuery('');
       }
     }
     document.addEventListener('mousedown', handleOutsideClick);
@@ -116,13 +130,21 @@ export function LanguageSwitcher({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setDropdownOpen((open) => !open)}
+        onClick={() => {
+          setDropdownOpen((open) => {
+            if (open) setQuery('');
+            return !open;
+          });
+        }}
         aria-haspopup="listbox"
         aria-expanded={dropdownOpen}
         aria-label="Select language"
-        className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-b from-[#C59B27] to-[#A6790A] ps-3 pe-2.5 py-1.5 text-xs font-semibold tracking-wide text-white shadow-md shadow-[#B8860B]/25 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-75"
+        className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-b from-[#C59B27] to-[#A6790A] ps-2.5 pe-2.5 py-1.5 text-xs font-semibold tracking-wide text-white shadow-md shadow-[#B8860B]/25 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-75"
       >
         <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className="text-sm leading-none" aria-hidden="true">
+          {currentOption.flag}
+        </span>
         <span>{currentOption.shortLabel}</span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 transition-transform ${
@@ -133,36 +155,78 @@ export function LanguageSwitcher({
       </button>
 
       {dropdownOpen && (
-        <div
-          role="listbox"
-          aria-label="Language options"
-          className="absolute end-0 mt-2 w-48 overflow-hidden rounded-2xl border border-[#E9DEC9] bg-white/95 p-1.5 shadow-xl shadow-[#1F1A14]/12 backdrop-blur-md"
-        >
-          {LANGUAGE_OPTIONS.map((option) => {
-            const selected = option.code === language;
-            return (
-              <button
-                key={option.code}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onClick={() => {
-                  setDropdownOpen(false);
-                  onSelectLanguage(option.code);
-                }}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-start text-sm transition ${
-                  selected
-                    ? 'bg-[#F6ECCE] font-semibold text-[#1F1A14]'
-                    : 'text-[#1F1A14] hover:bg-[#FBF8F3]'
-                }`}
-              >
-                <span className="text-base leading-none" aria-hidden="true">
-                  {option.flag}
-                </span>
-                <span className="flex-1 truncate">{option.nativeLabel}</span>
-              </button>
-            );
-          })}
+        <div className="absolute end-0 mt-2 flex w-64 flex-col overflow-hidden rounded-2xl border border-[#E9DEC9] bg-white/98 shadow-2xl shadow-[#1F1A14]/15 backdrop-blur-md">
+          <div className="border-b border-[#EFE6D6] bg-[#FBF8F3] px-2.5 py-2">
+            <div className="relative flex items-center">
+              <Search
+                className="pointer-events-none absolute start-2.5 h-3.5 w-3.5 text-[#8E816F]"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search 20 languages..."
+                aria-label="Search languages"
+                className="w-full rounded-xl border border-[#E9DEC9] bg-white py-1.5 ps-8 pe-2.5 text-xs text-[#1F1A14] placeholder:text-[#9A8D7B] focus:border-[#B8860B] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div
+            role="listbox"
+            aria-label="Language options"
+            className="max-h-[320px] overflow-y-auto p-1.5"
+          >
+            {filteredOptions.length === 0 ? (
+              <p className="px-3 py-4 text-center text-xs text-[#8E816F]">
+                No matching language
+              </p>
+            ) : (
+              filteredOptions.map((option) => {
+                const selected = option.code === language;
+                return (
+                  <button
+                    key={option.code}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      setQuery('');
+                      onSelectLanguage(option.code);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-xs transition ${
+                      selected
+                        ? 'bg-[#F6ECCE] font-semibold text-[#1F1A14]'
+                        : 'text-[#1F1A14] hover:bg-[#FBF8F3]'
+                    }`}
+                  >
+                    <span className="text-base leading-none" aria-hidden="true">
+                      {option.flag}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold leading-tight text-[#1F1A14]">
+                        {option.nativeLabel}
+                      </span>
+                      <span className="block truncate text-[10.5px] text-[#7A6E5E]">
+                        {option.englishName}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[10px] font-semibold text-[#8C6D1F]">
+                      {option.shortLabel}
+                    </span>
+                    {selected && (
+                      <Check
+                        className="h-3.5 w-3.5 shrink-0 text-[#B8860B]"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
     </div>

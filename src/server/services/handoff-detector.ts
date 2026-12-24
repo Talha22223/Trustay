@@ -1,3 +1,4 @@
+import { HANDOFF_NOTICES_BY_LANGUAGE } from '@/lib/i18n/server-messages';
 import type {
   Language,
   OpsAlertSeverity,
@@ -134,41 +135,12 @@ export function buildHandoffGuestNotice(
   const isEmergency =
     isMedical || reasons.includes('leak_or_utility') || reasons.includes('lockout');
 
-  if (language === 'ar') {
-    if (isMedical) {
-      return '⚠️ تم تنبيه فريق عمليات TruStay بشكل عاجل وتم تحويل المحادثة لموظف مختص فوراً. للطوارئ الطبية العاجلة في دبي يرجى الاتصال بالإسعاف 998 أو الشرطة 999.';
-    }
-    if (isEmergency) {
-      return '🚨 تم إرسال تنبيه عاجل إلى فريق عمليات TruStay وتم تحويل المحادثة لمتابعة فورية من أحد موظفينا. سيتواصل معك الفريق خلال دقائق.';
-    }
-    return '👤 تم إشعار فريق TruStay وتحويل محادثتك إلى أحد موظفي خدمة الضيوف للمساعدة المباشرة.';
-  }
-
-  if (language === 'fr') {
-    if (isMedical) {
-      return "⚠️ L'équipe d'urgence TruStay a été alertée immédiatement et reprend la conversation. Pour toute urgence médicale à Dubaï, appelez l'ambulance au 998 ou la police au 999.";
-    }
-    if (isEmergency) {
-      return "🚨 Alerte prioritaire envoyée à l'équipe TruStay Operations. Un membre de notre équipe reprend votre dossier immédiatement.";
-    }
-    return "👤 J'ai alerté l'équipe TruStay et transféré votre conversation à un agent humain qui va vous répondre rapidement.";
-  }
-
-  if (language === 'hi') {
-    if (isMedical) {
-      return '⚠️ TruStay ऑपरेशंस टीम को तत्काल अलर्ट भेज दिया गया है और स्टाफ टेकओवर सक्रिय है। दुबई में चिकित्सा आपातकाल हेतु 998 (एम्बुलेंस) या 999 (पुलिस) पर कॉल करें।';
-    }
-    if (isEmergency) {
-      return '🚨 TruStay ऑपरेशंस टीम को तत्काल आपातकालीन अलर्ट भेज दिया गया है। हमारे स्टाफ सदस्य तुरंत आपसे जुड़ रहे हैं।';
-    }
-    return '👤 मैंने TruStay ऑपरेशंस टीम को सूचित कर दिया है और आपकी चैट लाइव स्टाफ सहायता के लिए ट्रांसफर कर दी गई है।';
-  }
-
+  const notices = HANDOFF_NOTICES_BY_LANGUAGE[language];
   if (isMedical) {
-    return '⚠️ TruStay Operations has been alerted with CRITICAL priority and a staff member is taking over this thread immediately. For urgent medical emergencies in Dubai, please call Ambulance 998 or Police 999 right away.';
+    return notices.medical;
   }
   if (isEmergency) {
-    return '🚨 Urgent alert dispatched to TruStay Operations! This conversation has been escalated for immediate human staff takeover — our Dubai team will assist you right away.';
+    return notices.emergency;
   }
-  return '👤 I have notified TruStay Operations and marked this conversation for staff takeover so a human specialist can assist you directly.';
+  return notices.human;
 }

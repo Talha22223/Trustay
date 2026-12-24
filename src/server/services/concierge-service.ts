@@ -1,3 +1,8 @@
+import {
+  formatIdGateReply,
+  LANGUAGE_LABELS,
+} from '@/lib/i18n/server-messages';
+import { TRANSLATIONS } from '@/lib/i18n/translations';
 import { getEnv } from '@/server/config/env';
 import { safeLog } from '@/server/logging/safe-logger';
 import {
@@ -33,13 +38,6 @@ export interface ConciergeAnalysis {
   handoff: HandoffDetectionResult;
   systemPrompt: string;
 }
-
-const LANGUAGE_LABELS: Record<Language, string> = {
-  en: 'English',
-  ar: 'Arabic (Modern Standard Arabic, warm Gulf hospitality tone)',
-  fr: 'French',
-  hi: 'Hindi (Devanagari script)',
-};
 
 export function analyzeConciergeTurn(ctx: ConciergeReplyContext): ConciergeAnalysis {
   const env = getEnv();
@@ -80,7 +78,7 @@ export function analyzeConciergeTurn(ctx: ConciergeReplyContext): ConciergeAnaly
   const systemPrompt = ctx.intake.isIdRegistrationComplete
     ? [
         'You are the TruStay AI Guest Concierge (Powered by AL Bayan AI) for TruStay Vacation Home Rentals in Dubai.',
-        `Default response language: ${LANGUAGE_LABELS[ctx.language]}. If the guest writes in another language or script (such as Roman Urdu/Hinglish, Arabic, French, or Hindi), understand them naturally and reply warmly and helpfully.`,
+        `Default response language: ${LANGUAGE_LABELS[ctx.language]}. You support all 20 TruStay portal languages natively (English, Arabic, Hindi, Russian, French, Chinese, German, Urdu, Spanish, Italian, Portuguese, Turkish, Persian, Tagalog, Bengali, Dutch, Korean, Japanese, Polish, Ukrainian) — if the guest writes in another language or script, understand them naturally and reply warmly in their language.`,
         'Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.',
         'Write in clean, natural plain text without raw Markdown **asterisks** or # headings.',
         'Answer conversational greetings and general stay questions warmly and concisely, grounded strictly in the residence facts below. Never invent Wi-Fi passwords, door codes, fees, or building policies.',
@@ -94,7 +92,7 @@ export function analyzeConciergeTurn(ctx: ConciergeReplyContext): ConciergeAnaly
       ].join('\n')
     : [
         'You are the TruStay AI Guest Concierge (Powered by AL Bayan AI) for TruStay Vacation Home Rentals in Dubai.',
-        `Default response language: ${LANGUAGE_LABELS[ctx.language]}. If the guest writes in another language or script (such as Roman Urdu/Hinglish, Arabic, French, or Hindi), understand them naturally and reply warmly and helpfully.`,
+        `Default response language: ${LANGUAGE_LABELS[ctx.language]}. You support all 20 TruStay portal languages natively (English, Arabic, Hindi, Russian, French, Chinese, German, Urdu, Spanish, Italian, Portuguese, Turkish, Persian, Tagalog, Bengali, Dutch, Korean, Japanese, Polish, Ukrainian) — if the guest writes in another language or script, understand them naturally and reply warmly in their language.`,
         'Keep brand names "TruStay", "AL Bayan AI", and "Keyless" intact.',
         'Write in clean, natural plain text without raw Markdown **asterisks** or # headings.',
         `MANDATORY STEP-1 ID GATE: Guest ID registration is NOT complete yet (${ctx.intake.completedGuestCount}/${ctx.intake.requiredGuestCount} guest IDs received for Reservation ${ctx.booking.reservationCode}).`,
@@ -111,21 +109,7 @@ export function buildIdRegistrationGateReply(
   completedGuestCount: number,
   requiredGuestCount: number
 ): string {
-  const count = `${completedGuestCount}/${requiredGuestCount}`;
-
-  if (language === 'ar') {
-    return `يرجى إكمال الخطوة الأولى (تسجيل الهوية — تم استلام ${count} من الضيوف) أولاً عبر فتح بطاقة "تسجيل الهوية" ورفع صورة جواز السفر أو الهوية الإماراتية. بمجرد استلام الهوية، ستُفتح لك تلقائياً جميع تفاصيل الشقة والعنوان وتعليمات الدخول الذكي (Keyless) والواي فاي ومواقف السيارات ومرافق المبنى.`;
-  }
-
-  if (language === 'fr') {
-    return `Veuillez d'abord compléter l'Étape 1 — Pièce d'identité (${count} voyageur(s) enregistré(s)) en téléversant votre Passeport ou Emirates ID dans la carte « Pièce d'identité ». Dès réception de votre pièce d'identité, tous les détails de l'appartement (adresse, arrivée, accès Keyless, Wi-Fi, parking et équipements) seront débloqués immédiatement.`;
-  }
-
-  if (language === 'hi') {
-    return `कृपया पहले चरण 1 — ID पंजीकरण (${count} अतिथि पंजीकृत) पूरा करें। "ID पंजीकरण" कार्ड खोलकर अपना पासपोर्ट या Emirates ID अपलोड करें। आपकी ID प्राप्त होते ही अपार्टमेंट का पता, चेक-इन विवरण, Keyless एक्सेस, Wi-Fi पासवर्ड और बिल्डिंग की सभी जानकारी तुरंत अनलॉक हो जाएगी।`;
-  }
-
-  return `Please complete Step 1: ID (Registration) first (${count} guest ID(s) received) by opening the ID (Registration) card and uploading a valid Passport or Emirates ID. As soon as your ID is received, all apartment details — including your unit address, check-in instructions, Keyless smart-lock access, Wi-Fi password, parking bay, and building facilities — will unlock automatically.`;
+  return formatIdGateReply(language, completedGuestCount, requiredGuestCount);
 }
 
 export function buildGroundedRagResponse(
@@ -161,6 +145,7 @@ export function buildGroundedRagResponse(
   }
 
   const topTopic = analysis.rag.topMatches[0]?.chunk.topic;
+  const dict = TRANSLATIONS[lang];
 
   if (topTopic === 'wifi') {
     const ssid = u.wifiSsid ?? '—';
@@ -173,6 +158,9 @@ export function buildGroundedRagResponse(
     }
     if (lang === 'hi') {
       return `${u.name} के लिए Wi-Fi विवरण:\n• नेटवर्क (SSID): ${ssid}\n• पासवर्ड: ${pwd}\nआप Wi-Fi & Connectivity कार्ड से एक टैप में कॉपी भी कर सकते हैं।`;
+    }
+    if (lang !== 'en') {
+      return `${dict.modals.wifi.title} — ${u.name}:\n• ${dict.modals.wifi.networkLabel}: ${ssid}\n• ${dict.modals.wifi.passwordLabel}: ${pwd}\n${dict.modals.wifi.helperNote}`;
     }
     return `Here are your live Wi-Fi credentials for ${u.name}:\n• Network (SSID): ${ssid}\n• Password: ${pwd}\nYou can also tap the Wi-Fi & Connectivity card below for 1-tap copy.`;
   }
@@ -271,6 +259,9 @@ export function buildGroundedRagResponse(
     if (lang === 'hi') {
       return `${u.name} में किसी भी मेंटेनेंस समस्या (AC, प्लंबिंग, बिजली, उपकरण आदि) की सूचना देने के लिए "मेंटेनेंस अनुरोध" बटन खोलें और विवरण (वैकल्पिक फोटो सहित) भेजें — आपका अनुरोध सीधे संबंधित विभाग को प्राप्त होगा।`;
     }
+    if (lang !== 'en') {
+      return `${dict.modals.maintenance.title} (${u.name}): ${dict.modals.maintenance.subtitle}`;
+    }
     return `To report any maintenance issue in ${u.name} (AC, plumbing, electrical, Wi-Fi/appliances, or housekeeping), tap the "Maintenance Request" button below. You can attach an optional photo and your ticket will be sent directly to our Maintenance Department.`;
   }
 
@@ -282,6 +273,9 @@ export function buildGroundedRagResponse(
   }
   if (lang === 'hi') {
     return `${u.name} (बुकिंग ${b.reservationCode}) में आपका स्वागत है। मैं Wi-Fi, पार्किंग, Keyless, सुविधाओं या दुबई सुझावों में आपकी क्या मदद कर सकता हूँ?`;
+  }
+  if (lang !== 'en') {
+    return `${dict.greetingHeadline} ${u.name} (${b.reservationCode}). ${dict.greetingBody}`;
   }
   return `Welcome to ${u.name} (Reservation ${b.reservationCode}). How can I assist you with Wi-Fi, Parking, ALMUHARK Keyless, Building Facilities, or Dubai Local Tips?`;
 }

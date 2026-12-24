@@ -1,3 +1,4 @@
+import { formatPreArrivalReminder } from '@/lib/i18n/server-messages';
 import { getEnv } from '@/server/config/env';
 import type { TruStayRepository } from '@/server/db/repository';
 import { evaluateIntakeCompleteness } from '@/server/domain/booking-state-machine';
@@ -6,7 +7,6 @@ import type { OpsWebhookService } from '@/server/services/ops-webhook-service';
 import type {
   BookingRecord,
   IntakeEvaluation,
-  Language,
   ReminderType,
   UnitRecord,
 } from '@/types/domain';
@@ -62,52 +62,16 @@ export function composePreArrivalReminderMessage(params: {
   stayMagicUrl: string;
 }): string {
   const { booking, unit, intake, reminderType, stayMagicUrl } = params;
-  const lang: Language = booking.preferredLang;
-  const urgencyLabel = reminderType === 't_24h' ? '24h' : '48h';
-  const missingBullets = intake.missingFields.map((m) => `• ${m.message}`).join('\n');
-  const unlocked = intake.isIdRegistrationComplete;
-
-  if (lang === 'ar') {
-    const residenceLabel = unlocked ? unit.name : 'إقامتك في TruStay';
-    return [
-      `تذكير ودي قبل الوصول (${urgencyLabel}) — TruStay`,
-      `نتطلع لاستقبالك في ${residenceLabel} بتاريخ ${booking.checkInDate} (الحجز ${booking.reservationCode}).`,
-      `يرجى إكمال تسجيل الهوية والخطوات المتبقية لفتح تفاصيل الشقة وإصدار تصريح الدخول وتفعيل تطبيق Keyless:`,
-      missingBullets,
-      `أكمل التسجيل مباشرة من هنا: ${stayMagicUrl}`,
-    ].join('\n');
-  }
-
-  if (lang === 'fr') {
-    const residenceLabel = unlocked ? unit.name : 'votre résidence TruStay';
-    return [
-      `Rappel de pré-arrivée (${urgencyLabel}) — TruStay`,
-      `Nous avons hâte de vous accueillir à ${residenceLabel} le ${booking.checkInDate} (réservation ${booking.reservationCode}).`,
-      `Pour débloquer les détails de l'appartement, préparer l'accès réception et l'application Keyless, merci de compléter :`,
-      missingBullets,
-      `Lien direct sécurisé : ${stayMagicUrl}`,
-    ].join('\n');
-  }
-
-  if (lang === 'hi') {
-    const residenceLabel = unlocked ? unit.name : 'आपके TruStay निवास';
-    return [
-      `प्री-अराइवल रिमाइंडर (${urgencyLabel}) — TruStay`,
-      `हम ${booking.checkInDate} को ${residenceLabel} (बुकिंग ${booking.reservationCode}) में आपका स्वागत करने के लिए उत्साहित हैं।`,
-      `अपार्टमेंट विवरण अनलॉक करने, रिसेप्शन स्वीकृति और Keyless ऐप एक्सेस के लिए कृपया शेष विवरण पूरा करें:`,
-      missingBullets,
-      `सीधा लिंक: ${stayMagicUrl}`,
-    ].join('\n');
-  }
-
-  const residenceLabel = unlocked ? unit.name : 'your TruStay residence';
-  return [
-    `Friendly Pre-Arrival Reminder (${urgencyLabel} before check-in) — TruStay`,
-    `We look forward to welcoming you to ${residenceLabel} on ${booking.checkInDate} (Reservation ${booking.reservationCode}).`,
-    `To unlock your apartment details and ensure smooth reception clearance and ALMUHARK Keyless App access, please complete your remaining items:`,
-    missingBullets,
-    `Complete intake here: ${stayMagicUrl}`,
-  ].join('\n');
+  return formatPreArrivalReminder({
+    language: booking.preferredLang,
+    urgencyLabel: reminderType === 't_24h' ? '24h' : '48h',
+    unitName: unit.name,
+    unlocked: intake.isIdRegistrationComplete,
+    checkInDate: booking.checkInDate,
+    reservationCode: booking.reservationCode,
+    missingBullets: intake.missingFields.map((m) => `• ${m.message}`).join('\n'),
+    stayMagicUrl,
+  });
 }
 
 export class PreArrivalReminderWorker {

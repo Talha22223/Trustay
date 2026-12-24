@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import QRCode from 'qrcode';
+import {
+  formatMaintenanceConfirmation,
+  formatMaintenanceStatusUpdate,
+} from '@/lib/i18n/server-messages';
 import { getEnv } from '@/server/config/env';
 import type {
   ListBookingsFilter,
@@ -65,6 +69,7 @@ import {
   validateKeylessEmail,
   type AllowedUploadMimeType,
 } from '@/server/validation/schemas';
+import { SUPPORTED_LANGUAGES } from '@/types/domain';
 import type {
   AdminMaintenanceRequestView,
   AdminSettingsRecord,
@@ -388,7 +393,7 @@ export class StayService {
       if (
         !resolvedLang &&
         parsed.lang &&
-        ['en', 'ar', 'fr', 'hi'].includes(parsed.lang)
+        (SUPPORTED_LANGUAGES as readonly string[]).includes(parsed.lang)
       ) {
         resolvedLang = parsed.lang as Language;
       }
@@ -2497,14 +2502,11 @@ export class StayService {
     });
 
     // 3. Post localized confirmation in the guest's live chat thread
-    const confirmationText =
-      activeLang === 'ar'
-        ? `تم تسجيل طلب الصيانة رقم ${ticketNumber} وإرساله مباشرة إلى قسم الصيانة المختص للوحدة ${unit.name}. سيتابع فريقنا الأمر معك في أقرب وقت.`
-        : activeLang === 'fr'
-          ? `Votre demande de maintenance ${ticketNumber} a bien été transmise à notre service de maintenance pour ${unit.name}. Notre équipe reviendra vers vous rapidement.`
-          : activeLang === 'hi'
-            ? `आपका मेंटेनेंस अनुरोध ${ticketNumber} दर्ज हो गया है और ${unit.name} के लिए हमारे मेंटेनेंस विभाग को भेज दिया गया है। हमारी टीम शीघ्र आपसे संपर्क करेगी।`
-            : `Maintenance Request ${ticketNumber} has been logged and sent directly to our Maintenance Department for ${unit.name}. Our team will follow up with you promptly.`;
+    const confirmationText = formatMaintenanceConfirmation({
+      language: activeLang,
+      ticketNumber,
+      unitName: unit.name,
+    });
 
     const chatMessage = await this.repo.createMessage({
       bookingId: booking.id,
@@ -2601,15 +2603,12 @@ export class StayService {
       const booking = await this.repo.findBookingById(updated.bookingId);
       if (booking) {
         const lang = booking.preferredLang;
-        const noteLine = updated.staffNotes ? `\nNote: ${updated.staffNotes}` : '';
-        const text =
-          lang === 'ar'
-            ? `تحديث لطلب الصيانة ${updated.ticketNumber}: الحالة الآن (${updated.status}).${updated.staffNotes ? `\nملاحظة الفريق: ${updated.staffNotes}` : ''}`
-            : lang === 'fr'
-              ? `Mise à jour de votre demande de maintenance ${updated.ticketNumber} : statut « ${updated.status} ».${updated.staffNotes ? `\nNote : ${updated.staffNotes}` : ''}`
-              : lang === 'hi'
-                ? `मेंटेनेंस अनुरोध ${updated.ticketNumber} अपडेट: स्थिति अब "${updated.status}" है।${updated.staffNotes ? `\nटीम नोट: ${updated.staffNotes}` : ''}`
-                : `Maintenance update for ${updated.ticketNumber}: status is now "${updated.status.replace('_', ' ')}".${noteLine}`;
+        const text = formatMaintenanceStatusUpdate({
+          language: lang,
+          ticketNumber: updated.ticketNumber,
+          status: updated.status,
+          staffNotes: updated.staffNotes,
+        });
 
         chatMessage = await this.repo.createMessage({
           bookingId: booking.id,

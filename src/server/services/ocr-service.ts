@@ -3,6 +3,7 @@ import {
   TextractClient,
 } from '@aws-sdk/client-textract';
 import { z } from 'zod';
+import { OCR_GUIDANCE_BY_LANGUAGE } from '@/lib/i18n/server-messages';
 import { getEnv } from '@/server/config/env';
 import { AppError, ERROR_CODES } from '@/server/errors/app-error';
 import {
@@ -120,109 +121,6 @@ Analyze the uploaded identity document and return ONLY a strict JSON object with
 Include quality_flags from ["glare", "blur", "cropped", "unreadable"] whenever image defects exist.
 Normalize all dates to YYYY-MM-DD. Return JSON only with no markdown fences.`;
 
-const GUIDANCE_BY_LANGUAGE: Record<
-  Language,
-  {
-    intro: string;
-    low_confidence: string;
-    document_expired: string;
-    glare: string;
-    blur: string;
-    cropped: string;
-    unreadable: string;
-    missing_required_fields: string;
-    guest_count_mismatch: string;
-    guest_count_exceeded: string;
-  }
-> = {
-  en: {
-    intro: 'We could not accept this ID scan yet. Please re-upload after checking:',
-    low_confidence:
-      'Scan clarity is below our 85% verification threshold — take a bright, flat, high-resolution photo of the full biodata page.',
-    document_expired:
-      'This document is expired or expires before your check-out date. Dubai DET requires a valid Passport or Emirates ID.',
-    glare:
-      'Strong glare or reflection detected — tilt the document slightly away from direct overhead lights and disable camera flash.',
-    blur:
-      'Image appears blurry — hold your phone steady and tap to focus on the passport/ID text and MRZ lines.',
-    cropped:
-      'Edges of the document are cut off — make sure all four corners and the bottom MRZ code are fully visible.',
-    unreadable:
-      'Document details could not be read clearly — upload an unobstructed photo or clear PDF scan.',
-    missing_required_fields:
-      'Key fields (name, document number, nationality, birth date, or expiry date) were missing — capture the full front/biodata page.',
-    guest_count_mismatch:
-      'The number of IDs does not match your booking guest count — please upload one clear ID per registered guest.',
-    guest_count_exceeded:
-      'All guest slots for this reservation are already registered. Contact TruStay Ops if you need to update your guest count.',
-  },
-  ar: {
-    intro: 'لم نتمكن من قبول صورة الوثيقة بعد. يرجى إعادة الرفع بعد مراعاة ما يلي:',
-    low_confidence:
-      'دقة المسح أقل من الحد المطلوب (85٪) — يرجى التقاط صورة واضحة وعالية الدقة للصفحة كاملة في إضاءة جيدة.',
-    document_expired:
-      'الوثيقة منتهية الصلاحية أو تنتهي قبل موعد المغادرة. تشترط دائرة الاقتصاد والسياحة بدبي (DET) وثيقة سارية المفعول.',
-    glare:
-      'يوجد وهج أو انعكاس ضوئي على الوثيقة — يرجى إطفاء الفلاش وإمالة الوثيقة بعيداً عن الإضاءة المباشرة.',
-    blur:
-      'الصورة غير واضحة (ضبابية) — ثبّت الهاتف واضغط على الشاشة للتركيز على النصوص والبيانات قبل التصوير.',
-    cropped:
-      'أطراف الوثيقة مقصوصة — يرجى إظهار جميع الزوايا الأربع والسطر المقروء آلياً بالكامل.',
-    unreadable:
-      'تعذّر قراءة بيانات الوثيقة بوضوح — يرجى رفع صورة غير محجوبة أو ملف PDF واضح.',
-    missing_required_fields:
-      'بعض البيانات الأساسية غير واضحة (الاسم أو رقم الوثيقة أو الجنسية أو تاريخ الميلاد/الانتهاء) — يرجى تصوير صفحة البيانات كاملة.',
-    guest_count_mismatch:
-      'عدد الوثائق لا يتطابق مع عدد الضيوف في الحجز — يرجى رفع وثيقة واضحة واحدة لكل ضيف.',
-    guest_count_exceeded:
-      'تم تسجيل جميع الضيوف لهذا الحجز مسبقاً. تواصل مع فريق TruStay لتعديل عدد الضيوف.',
-  },
-  fr: {
-    intro:
-      "Nous n'avons pas encore pu valider cette pièce d'identité. Veuillez la téléverser à nouveau en vérifiant :",
-    low_confidence:
-      'La netteté est inférieure au seuil de 85 % — prenez une photo lumineuse, à plat et nette de toute la page.',
-    document_expired:
-      "Ce document est expiré ou expire avant votre date de départ. Le DET de Dubaï exige un Passeport ou Emirates ID valide.",
-    glare:
-      'Reflet détecté — désactivez le flash et évitez la lumière directe sur le document.',
-    blur:
-      "L'image est floue — stabilisez votre téléphone et faites la mise au point sur le texte et la zone MRZ.",
-    cropped:
-      'Des bords sont coupés — assurez-vous que les quatre coins et la zone MRZ sont entièrement visibles.',
-    unreadable:
-      'Le document est illisible — téléversez une photo dégagée ou un scan PDF net.',
-    missing_required_fields:
-      "Certaines informations obligatoires sont manquantes (nom, numéro, nationalité, naissance ou expiration) — photographiez toute la page d'identité.",
-    guest_count_mismatch:
-      'Le nombre de pièces ne correspond pas au nombre de voyageurs — téléversez une pièce nette par voyageur.',
-    guest_count_exceeded:
-      'Tous les voyageurs de cette réservation sont déjà enregistrés. Contactez TruStay pour ajuster le nombre de voyageurs.',
-  },
-  hi: {
-    intro:
-      'हम अभी इस पहचान दस्तावेज़ को स्वीकृत नहीं कर सके। कृपया निम्न बातों का ध्यान रखकर पुनः अपलोड करें:',
-    low_confidence:
-      'स्कैन स्पष्टता 85% मानक से कम है — अच्छी रोशनी में पूरे दस्तावेज़ की साफ़ और सीधी फ़ोटो लें।',
-    document_expired:
-      'यह दस्तावेज़ समाप्त हो चुका है या चेक-आउट तिथि से पहले समाप्त हो रहा है। दुबई DET के लिए वैध पासपोर्ट या Emirates ID अनिवार्य है।',
-    glare:
-      'दस्तावेज़ पर चमक (ग्लैयर) है — कैमरा फ़्लैश बंद करें और सीधी रोशनी से थोड़ा हटाकर फ़ोटो लें।',
-    blur:
-      'फ़ोटो धुंधली है — फ़ोन स्थिर रखें और टेक्स्ट व MRZ लाइनों पर फ़ोकस करके फ़ोटो लें।',
-    cropped:
-      'दस्तावेज़ के किनारे कटे हुए हैं — सुनिश्चित करें कि चारों कोने और नीचे की MRZ पंक्तियाँ पूरी दिखाई दें।',
-    unreadable:
-      'दस्तावेज़ का विवरण पढ़ा नहीं जा सका — कृपया स्पष्ट फ़ोटो या PDF स्कैन अपलोड करें।',
-    missing_required_fields:
-      'ज़रूरी विवरण (नाम, दस्तावेज़ संख्या, राष्ट्रीयता, जन्म या समाप्ति तिथि) अधूरे हैं — पूरा विवरण पृष्ठ अपलोड करें।',
-    guest_count_mismatch:
-      'दस्तावेज़ों की संख्या आपकी बुकिंग के अतिथियों की संख्या से मेल नहीं खाती — प्रत्येक अतिथि के लिए एक स्पष्ट ID अपलोड करें।',
-    guest_count_exceeded:
-      'इस बुकिंग के सभी अतिथि पहले ही पंजीकृत हो चुके हैं। अतिथि संख्या बदलने हेतु TruStay टीम से संपर्क करें।',
-  },
-};
-
 export function buildReuploadGuidance(
   flags: OcrGateFlag[],
   language: Language
@@ -230,7 +128,7 @@ export function buildReuploadGuidance(
   if (flags.length === 0) {
     return null;
   }
-  const dict = GUIDANCE_BY_LANGUAGE[language];
+  const dict = OCR_GUIDANCE_BY_LANGUAGE[language];
   const bullets = flags.map((flag) => `• ${dict[flag]}`);
   return `${dict.intro}\n${bullets.join('\n')}`;
 }

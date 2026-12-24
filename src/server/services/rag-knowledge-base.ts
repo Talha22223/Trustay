@@ -1,3 +1,4 @@
+import { formatKeylessActivationMessage } from '@/lib/i18n/server-messages';
 import type {
   BookingRecord,
   IntakeEvaluation,
@@ -47,6 +48,8 @@ const TOPIC_KEYWORDS: Record<RagTopic, string[]> = {
     'wifi', 'wi-fi', 'internet', 'password', 'ssid', 'network', 'router', 'connect', 'broadband',
     'واي', 'فاي', 'انترنت', 'إنترنت', 'شبكة', 'كلمة', 'المرور',
     'réseau', 'mot de passe', 'connexion', 'वाई', 'वाई-फाई', 'इंटरनेट', 'पासवर्ड',
+    'пароль', 'вайфай', 'интернет', 'інтернет', 'wlan', 'passwort', 'contraseña', 'senha', 'şifre',
+    'وائی', 'وای‌فای', 'رمز', 'پاس ورڈ', '密码', '网络', '비밀번호', '와이파이', 'パスワード', 'hasło', 'wachtwoord',
   ],
   parking: [
     'parking', 'park', 'car', 'bay', 'garage', 'podium', 'level', 'vehicle', 'barrier', 'ramp',
@@ -367,9 +370,9 @@ export function retrieveUnitKnowledge(params: {
   const topMatches = scored.filter((m) => m.score > 0).slice(0, topK);
   const bestScore = topMatches[0]?.score ?? 0;
 
-  // Treat short greeting/thanks messages as confident conversational turns
+  // Treat short greeting/thanks messages across all 20 languages as confident conversational turns
   const isSimpleGreeting =
-    /^(hi|hello|hey|thanks|thank you|ok|okay|مرحبا|أهلا|شكرا|bonjour|merci|नमस्ते|धन्यवाद)[!.\s؟?]*$/i.test(
+    /^(hi|hello|hey|thanks|thank you|ok|okay|مرحبا|أهلا|شكرا|bonjour|merci|नमस्ते|धन्यवाद|привет|здравствуйте|спасибо|привіт|дякую|hallo|danke|hola|gracias|ciao|grazie|olá|obrigado|merhaba|teşekkür|سلام|ممنون|شکریہ|kumusta|salamat|নমস্কার|ধন্যবাদ|hoi|bedankt|안녕|감사|こんにちは|ありがとう|你好|谢谢|cześć|dziękuję)[!.\s؟?！。]*$/i.test(
       params.query.trim()
     );
   const confidenceScore = isSimpleGreeting ? 0.85 : bestScore;
@@ -388,42 +391,12 @@ export function buildLocalizedKeylessConfirmationMessage(params: {
   unit: UnitRecord;
   guestEmail: string | null;
 }): string {
-  const { language, unit, guestEmail } = params;
-  const emailLabel = guestEmail ?? 'your registered booking email';
-
-  if (language === 'ar') {
-    return [
-      `تم تفعيل دخولك الذكي عبر تطبيق Keyless (ALMUHARK) للشقة ${unit.name}!`,
-      `1. حمّل التطبيق: iOS (${unit.keylessIosUrl}) أو Android (${unit.keylessAndroidUrl})`,
-      `2. سجّل الدخول باستخدام بريدك المطابق تماماً: ${emailLabel}`,
-      '3. فعّل البلوتوث واقترب من الباب ثم اضغط Unlock.',
-      'إذا واجهت أي مشكلة في البلوتوث، أخبرني هنا وسأساعدك فوراً.',
-    ].join('\n');
-  }
-
-  if (language === 'fr') {
-    return [
-      `Votre accès Keyless (ALMUHARK) pour ${unit.name} est maintenant activé !`,
-      `1. Téléchargez l'app : iOS (${unit.keylessIosUrl}) ou Android (${unit.keylessAndroidUrl})`,
-      `2. Connectez-vous avec votre e-mail exact : ${emailLabel}`,
-      '3. Activez le Bluetooth devant la porte puis appuyez sur Unlock.',
-    ].join('\n');
-  }
-
-  if (language === 'hi') {
-    return [
-      `${unit.name} के लिए आपका Keyless (ALMUHARK) एक्सेस अब सक्रिय हो गया है!`,
-      `1. ऐप डाउनलोड करें: iOS (${unit.keylessIosUrl}) या Android (${unit.keylessAndroidUrl})`,
-      `2. अपने सटीक पंजीकृत ईमेल (${emailLabel}) से साइन इन करें`,
-      '3. दरवाज़े के पास Bluetooth चालू करें और Unlock टैप करें।',
-    ].join('\n');
-  }
-
-  return [
-    `Great news! Your ALMUHARK Keyless App access for ${unit.name} is now active.`,
-    `1. Download Keyless: iOS App Store (ID ${KEYLESS_IOS_APP_STORE_ID}: ${unit.keylessIosUrl}) or Google Play (${unit.keylessAndroidUrl})`,
-    `2. Sign up / log in with your exact booking email: ${emailLabel}`,
-    '3. Enable Bluetooth outside the apartment door and tap Unlock.',
-    'If Bluetooth does not connect immediately, toggle Bluetooth off/on or reply here for live troubleshooting.',
-  ].join('\n');
+  return formatKeylessActivationMessage({
+    language: params.language,
+    unitName: params.unit.name,
+    keylessIosUrl: params.unit.keylessIosUrl,
+    keylessAndroidUrl: params.unit.keylessAndroidUrl,
+    iosAppStoreId: KEYLESS_IOS_APP_STORE_ID,
+    guestEmail: params.guestEmail,
+  });
 }

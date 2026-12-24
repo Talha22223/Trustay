@@ -1,4 +1,25 @@
-export const SUPPORTED_LANGUAGES = ['en', 'ar', 'fr', 'hi'] as const;
+export const SUPPORTED_LANGUAGES = [
+  'en',
+  'ar',
+  'hi',
+  'ru',
+  'fr',
+  'zh',
+  'de',
+  'ur',
+  'es',
+  'it',
+  'pt',
+  'tr',
+  'fa',
+  'tl',
+  'bn',
+  'nl',
+  'ko',
+  'ja',
+  'pl',
+  'uk',
+] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
 
 export const BOOKING_STATUSES = [
