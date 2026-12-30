@@ -66,13 +66,36 @@ const envSchema = z.object({
 
 export type AppEnv = z.infer<typeof envSchema>;
 
+function resolveRuntimeAppUrl(rawValue: string | undefined): string {
+  const trimmed = rawValue?.trim();
+  const isPlaceholderOrLocal =
+    !trimmed ||
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(trimmed) ||
+    /your[-_]?app|your[-_]?domain|example\.(com|ae|org)/i.test(trimmed);
+
+  if (!isPlaceholderOrLocal && trimmed) {
+    return trimmed.replace(/\/$/, '');
+  }
+
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProd) {
+    return `https://${vercelProd.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`;
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return `https://${vercelUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`;
+  }
+
+  return (trimmed || 'http://localhost:3000').replace(/\/$/, '');
+}
+
 export function getEnv(): AppEnv {
   // Read via runtime env reference so Next.js build-time DefinePlugin does not freeze NEXT_PUBLIC_APP_URL on the server
   const runtimeEnv = process.env;
   const appUrlKey = 'NEXT_PUBLIC_APP_URL';
   const parsed = envSchema.safeParse({
     NODE_ENV: runtimeEnv.NODE_ENV,
-    NEXT_PUBLIC_APP_URL: runtimeEnv[appUrlKey] || 'http://localhost:3000',
+    NEXT_PUBLIC_APP_URL: resolveRuntimeAppUrl(runtimeEnv[appUrlKey]),
     DATABASE_URL: process.env.DATABASE_URL || undefined,
     DATABASE_SSL: process.env.DATABASE_SSL || 'true',
 
