@@ -2683,6 +2683,94 @@ export class StayService {
     return this.repo.getAdminSettings();
   }
 
+  async resetBookingForDemo(
+    bookingIdOrCode: string,
+    actorId: string,
+    options: { refreshDates?: boolean; checkInDate?: string; checkOutDate?: string } = {},
+    meta: RequestMeta
+  ): Promise<{
+    booking: Omit<BookingRecord, 'magicTokenVersion'>;
+    stayUrl: string;
+    removedFilesCount: number;
+  }> {
+    const existing = await this.repo.findBookingByIdentifier(bookingIdOrCode);
+    if (!existing) {
+      throw new AppError(
+        ERROR_CODES.BOOKING_NOT_FOUND,
+        'No booking matches the provided reservation identifier.',
+        404
+      );
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let nextCheckIn = options.checkInDate;
+    let nextCheckOut = options.checkOutDate;
+    if (
+      !nextCheckIn &&
+      !nextCheckOut &&
+      (options.refreshDates || existing.checkOutDate <= todayIso)
+    ) {
+      const start = new Date();
+      start.setUTCDate(start.getUTCDate() + 6);
+      const end = new Date(start.getTime());
+      end.setUTCDate(end.getUTCDate() + 4);
+      nextCheckIn = start.toISOString().slice(0, 10);
+      nextCheckOut = end.toISOString().slice(0, 10);
+    }
+
+    const resetResult = await this.repo.withTransaction(async (tx) => {
+      const res = await tx.resetBookingForDemo(existing.id, {
+        checkInDate: nextCheckIn,
+        checkOutDate: nextCheckOut,
+      });
+
+      await tx.createAuditLog({
+        bookingId: existing.id,
+        unitId: existing.unitId,
+        actorType: 'staff',
+        actorId,
+        action: 'booking.demo_reset',
+        previousState: {
+          status: existing.status,
+          checkInDate: existing.checkInDate,
+          checkOutDate: existing.checkOutDate,
+        },
+        newState: {
+          status: res.booking.status,
+          checkInDate: res.booking.checkInDate,
+          checkOutDate: res.booking.checkOutDate,
+          removedStorageObjectsCount: res.removedStorageObjects.length,
+        },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+      });
+
+      return res;
+    });
+
+    let removedFilesCount = 0;
+    for (const obj of resetResult.removedStorageObjects) {
+      try {
+        await this.storage.deleteDocument(obj.storagePath, obj.bucket);
+        removedFilesCount += 1;
+      } catch (error) {
+        safeLog.warn('demo_reset.storage_cleanup_skipped', {
+          bookingId: existing.id,
+          storagePath: obj.storagePath,
+          error,
+        });
+      }
+    }
+
+    const qrBundle = await this.buildQrArtifacts(resetResult.booking);
+    return {
+      booking: sanitizeBookingForClient(resetResult.booking),
+      stayUrl: qrBundle.stayUrl,
+      removedFilesCount,
+    };
+  }
+
   async updateAdminSettings(
     input: {
       autoSendReceptionEmail?: boolean;

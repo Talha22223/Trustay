@@ -8,12 +8,15 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { getEnv } from '@/server/config/env';
+import { getEnv, requireMagicLinkSecret } from '@/server/config/env';
+import { queryPool } from '@/server/db/pool';
 import { AppError, ERROR_CODES } from '@/server/errors/app-error';
+import { safeLog } from '@/server/logging/safe-logger';
 import type { AllowedUploadMimeType } from '@/server/validation/schemas';
 import type { UploadCategory } from '@/types/domain';
 
 export const MAX_SIGNED_URL_TTL_SECONDS = 900; // 15 minutes strict ceiling
+const SUPABASE_FAILOVER_COOLDOWN_MS = 5 * 60 * 1000;
 
 export interface UploadedPrivateDocument {
   bucket: string;
@@ -29,6 +32,13 @@ export interface UploadedPrivateDocument {
 export interface SignedUrlGrant {
   signedUrl: string;
   expiresInSeconds: number;
+}
+
+export interface StorageHealthReport {
+  configuredProvider: 'supabase' | 's3' | 'postgres';
+  effectiveProvider: 'supabase' | 's3' | 'postgres_encrypted_vault';
+  status: 'connected' | 'vault_failover_active' | 'degraded';
+  failoverActive: boolean;
 }
 
 export interface PrivateIdStorage {
@@ -90,6 +100,341 @@ export function buildPrivateObjectPath(
   return `bookings/${bookingId}/${category}/${objectId}.${ext}`;
 }
 
+export function resolvePublicAppBaseUrl(): string {
+  const env = getEnv();
+  const configured = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '');
+  const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured);
+  if (!isLocalhost) {
+    return configured;
+  }
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProd) {
+    return `https://${vercelProd.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`;
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return `https://${vercelUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`;
+  }
+  return configured;
+}
+
+function deriveVaultEncryptionKey(): Buffer {
+  return crypto
+    .createHmac('sha256', requireMagicLinkSecret())
+    .update('trustay-private-vault-aes256gcm-v1')
+    .digest();
+}
+
+function deriveSignedUrlSigningKey(): Buffer {
+  return crypto
+    .createHmac('sha256', requireMagicLinkSecret())
+    .update('trustay-private-vault-signed-url-v1')
+    .digest();
+}
+
+export function signVaultUrlParams(params: {
+  bucket: string;
+  storagePath: string;
+  expUnixSeconds: number;
+}): string {
+  const canonical = `v1|${params.bucket}|${params.storagePath}|${params.expUnixSeconds}`;
+  return crypto
+    .createHmac('sha256', deriveSignedUrlSigningKey())
+    .update(canonical)
+    .digest('base64url');
+}
+
+export function verifySignedVaultUrlParams(params: {
+  bucket: string | null;
+  storagePath: string | null;
+  exp: string | null;
+  signature: string | null;
+  nowUnixSeconds?: number;
+}): { bucket: string; storagePath: string; expUnixSeconds: number } {
+  const { bucket, storagePath, exp, signature } = params;
+  if (!bucket || !storagePath || !exp || !signature) {
+    throw new AppError(
+      ERROR_CODES.UNAUTHORIZED,
+      'Missing required signed URL parameters.',
+      401
+    );
+  }
+
+  if (
+    bucket.includes('..') ||
+    storagePath.includes('..') ||
+    storagePath.startsWith('/') ||
+    storagePath.startsWith('http://') ||
+    storagePath.startsWith('https://')
+  ) {
+    throw new AppError(
+      ERROR_CODES.FORBIDDEN,
+      'Invalid private document path.',
+      403
+    );
+  }
+
+  const expUnixSeconds = Number.parseInt(exp, 10);
+  if (!Number.isFinite(expUnixSeconds) || String(expUnixSeconds) !== exp.trim()) {
+    throw new AppError(
+      ERROR_CODES.UNAUTHORIZED,
+      'Invalid signed URL expiration timestamp.',
+      401
+    );
+  }
+
+  const now = params.nowUnixSeconds ?? Math.floor(Date.now() / 1000);
+  if (expUnixSeconds <= now) {
+    throw new AppError(
+      ERROR_CODES.UNAUTHORIZED,
+      'This 15-minute signed document link has expired. Please refresh to mint a new link.',
+      401
+    );
+  }
+
+  if (expUnixSeconds - now > MAX_SIGNED_URL_TTL_SECONDS + 30) {
+    throw new AppError(
+      ERROR_CODES.FORBIDDEN,
+      'Signed URL lifetime exceeds the strict 15-minute security ceiling.',
+      403
+    );
+  }
+
+  const expected = signVaultUrlParams({
+    bucket,
+    storagePath,
+    expUnixSeconds,
+  });
+
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(signature.trim(), 'utf8');
+  if (
+    expectedBuf.length !== providedBuf.length ||
+    !crypto.timingSafeEqual(expectedBuf, providedBuf)
+  ) {
+    throw new AppError(
+      ERROR_CODES.UNAUTHORIZED,
+      'Invalid or tampered signed document signature.',
+      401
+    );
+  }
+
+  return { bucket, storagePath, expUnixSeconds };
+}
+
+/**
+ * Zero-pause AES-256-GCM encrypted private object vault stored in PostgreSQL
+ * (Neon) with Row Level Security enabled and 15-minute HMAC-signed download URLs.
+ */
+export class PostgresEncryptedPrivateStorage implements PrivateIdStorage {
+  private getDefaultBucket(): string {
+    return getEnv().SUPABASE_PRIVATE_ID_BUCKET || 'id-documents';
+  }
+
+  private getTtlSeconds(): number {
+    return Math.min(MAX_SIGNED_URL_TTL_SECONDS, getEnv().SIGNED_URL_TTL_SECONDS);
+  }
+
+  async hasObject(storagePath: string, bucketOverride?: string): Promise<boolean> {
+    const bucket = bucketOverride || this.getDefaultBucket();
+    const res = await queryPool<{ exists: boolean }>(
+      `
+      SELECT EXISTS (
+        SELECT 1 FROM public.private_vault_objects
+        WHERE bucket = $1 AND storage_path = $2
+      ) AS exists
+      `,
+      [bucket, storagePath]
+    );
+    return Boolean(res.rows[0]?.exists);
+  }
+
+  async uploadDocument(params: {
+    bookingId: string;
+    category: UploadCategory;
+    originalFileName: string;
+    mimeType: AllowedUploadMimeType;
+    buffer: Buffer;
+  }): Promise<UploadedPrivateDocument> {
+    const bucket = this.getDefaultBucket();
+    const storagePath = buildPrivateObjectPath(
+      params.bookingId,
+      params.category,
+      params.mimeType
+    );
+    const sha256 = crypto.createHash('sha256').update(params.buffer).digest('hex');
+
+    const key = deriveVaultEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([cipher.update(params.buffer), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+
+    try {
+      await queryPool(
+        `
+        INSERT INTO public.private_vault_objects (
+          bucket,
+          storage_path,
+          mime_type,
+          size_bytes,
+          sha256,
+          iv,
+          auth_tag,
+          ciphertext
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `,
+        [
+          bucket,
+          storagePath,
+          params.mimeType,
+          params.buffer.length,
+          sha256,
+          iv,
+          authTag,
+          ciphertext,
+        ]
+      );
+    } catch (error) {
+      throw new AppError(
+        ERROR_CODES.STORAGE_UPLOAD_FAILED,
+        'Failed to store encrypted document in private database vault.',
+        502,
+        { cause: error instanceof Error ? error.message : 'unknown' }
+      );
+    }
+
+    const grant = await this.createSignedUrl(storagePath, bucket);
+    return {
+      bucket,
+      storagePath,
+      privateUri: `private://${bucket}/${storagePath}`,
+      mimeType: params.mimeType,
+      sizeBytes: params.buffer.length,
+      sha256,
+      signedUrl: grant.signedUrl,
+      signedUrlExpiresInSeconds: grant.expiresInSeconds,
+    };
+  }
+
+  async createSignedUrl(
+    storagePath: string,
+    bucketOverride?: string
+  ): Promise<SignedUrlGrant> {
+    const bucket = bucketOverride || this.getDefaultBucket();
+    const exists = await this.hasObject(storagePath, bucket);
+    if (!exists) {
+      throw new AppError(
+        ERROR_CODES.DOCUMENT_NOT_FOUND,
+        'Private encrypted document was not found in vault.',
+        404
+      );
+    }
+
+    const ttlSeconds = this.getTtlSeconds();
+    const expUnixSeconds = Math.floor(Date.now() / 1000) + ttlSeconds;
+    const signature = signVaultUrlParams({
+      bucket,
+      storagePath,
+      expUnixSeconds,
+    });
+
+    const baseUrl = resolvePublicAppBaseUrl();
+    const query = new URLSearchParams({
+      bucket,
+      path: storagePath,
+      exp: String(expUnixSeconds),
+      signature,
+    });
+    const signedUrl = assertShortLivedSignedUrl(
+      `${baseUrl}/api/storage/signed?${query.toString()}`
+    );
+
+    return {
+      signedUrl,
+      expiresInSeconds: ttlSeconds,
+    };
+  }
+
+  async downloadDocumentWithMeta(
+    storagePath: string,
+    bucketOverride?: string
+  ): Promise<{ buffer: Buffer; mimeType: string; sha256: string }> {
+    const bucket = bucketOverride || this.getDefaultBucket();
+    const res = await queryPool<{
+      mime_type: string;
+      sha256: string;
+      iv: Buffer;
+      auth_tag: Buffer;
+      ciphertext: Buffer;
+    }>(
+      `
+      SELECT mime_type, sha256, iv, auth_tag, ciphertext
+      FROM public.private_vault_objects
+      WHERE bucket = $1 AND storage_path = $2
+      `,
+      [bucket, storagePath]
+    );
+
+    const row = res.rows[0];
+    if (!row) {
+      throw new AppError(
+        ERROR_CODES.DOCUMENT_NOT_FOUND,
+        'Private document object not found in encrypted vault.',
+        404
+      );
+    }
+
+    try {
+      const key = deriveVaultEncryptionKey();
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, row.iv);
+      decipher.setAuthTag(row.auth_tag);
+      const buffer = Buffer.concat([
+        decipher.update(row.ciphertext),
+        decipher.final(),
+      ]);
+      return {
+        buffer,
+        mimeType: row.mime_type,
+        sha256: row.sha256,
+      };
+    } catch (error) {
+      throw new AppError(
+        ERROR_CODES.STORAGE_DOWNLOAD_FAILED,
+        'Failed to decrypt private vault document.',
+        500,
+        { cause: error instanceof Error ? error.message : 'unknown' }
+      );
+    }
+  }
+
+  async downloadDocument(storagePath: string, bucketOverride?: string): Promise<Buffer> {
+    const { buffer } = await this.downloadDocumentWithMeta(storagePath, bucketOverride);
+    return buffer;
+  }
+
+  async deleteDocument(storagePath: string, bucketOverride?: string): Promise<void> {
+    const bucket = bucketOverride || this.getDefaultBucket();
+    try {
+      await queryPool(
+        `
+        DELETE FROM public.private_vault_objects
+        WHERE bucket = $1 AND storage_path = $2
+        `,
+        [bucket, storagePath]
+      );
+    } catch (error) {
+      throw new AppError(
+        ERROR_CODES.STORAGE_DELETE_FAILED,
+        'Failed to purge encrypted document from private vault.',
+        502,
+        { cause: error instanceof Error ? error.message : 'unknown' }
+      );
+    }
+  }
+}
+
 export class SupabasePrivateIdStorage implements PrivateIdStorage {
   private client: SupabaseClient | null = null;
   private verifiedPrivateBuckets = new Set<string>();
@@ -147,6 +492,12 @@ export class SupabasePrivateIdStorage implements PrivateIdStorage {
     }
 
     this.verifiedPrivateBuckets.add(bucket);
+  }
+
+  async verifyBucketAvailable(): Promise<boolean> {
+    const { client, bucket } = this.getClient();
+    await this.assertBucketIsStrictlyPrivate(client, bucket);
+    return true;
   }
 
   async uploadDocument(params: {
@@ -261,6 +612,150 @@ export class SupabasePrivateIdStorage implements PrivateIdStorage {
         502,
         { providerMessage: error.message }
       );
+    }
+  }
+}
+
+/**
+ * Resilient wrapper around Supabase Storage that fails over to the AES-256-GCM
+ * encrypted PostgreSQL private vault if Supabase Free Tier pauses or becomes
+ * unreachable. Always fails closed on PUBLIC_BUCKET_FORBIDDEN security violations.
+ */
+export class ResilientPrivateIdStorage implements PrivateIdStorage {
+  private static supabaseUnavailableUntil = 0;
+
+  constructor(
+    private readonly primary: SupabasePrivateIdStorage,
+    private readonly fallback: PostgresEncryptedPrivateStorage
+  ) {}
+
+  static resetCircuitBreaker(): void {
+    ResilientPrivateIdStorage.supabaseUnavailableUntil = 0;
+  }
+
+  private canFallbackToPostgres(): boolean {
+    const env = getEnv();
+    return Boolean(env.DATABASE_URL && env.MAGIC_LINK_SECRET);
+  }
+
+  private shouldFailover(error: unknown): boolean {
+    if (!this.canFallbackToPostgres()) {
+      return false;
+    }
+    if (error instanceof AppError) {
+      if (error.code === ERROR_CODES.PUBLIC_BUCKET_FORBIDDEN) {
+        return false;
+      }
+      return (
+        error.code === ERROR_CODES.STORAGE_NOT_CONFIGURED ||
+        error.code === ERROR_CODES.STORAGE_UPLOAD_FAILED ||
+        error.code === ERROR_CODES.STORAGE_DOWNLOAD_FAILED ||
+        error.code === ERROR_CODES.STORAGE_DELETE_FAILED
+      );
+    }
+    return true;
+  }
+
+  private isSupabaseInCooldown(): boolean {
+    return (
+      this.canFallbackToPostgres() &&
+      Date.now() < ResilientPrivateIdStorage.supabaseUnavailableUntil
+    );
+  }
+
+  private markSupabaseUnavailable(operation: string, error: unknown): void {
+    ResilientPrivateIdStorage.supabaseUnavailableUntil =
+      Date.now() + SUPABASE_FAILOVER_COOLDOWN_MS;
+    safeLog.warn('storage.supabase_paused_failover_active', {
+      operation,
+      cooldownSeconds: SUPABASE_FAILOVER_COOLDOWN_MS / 1000,
+      error: error instanceof Error ? error.message : 'unavailable',
+    });
+  }
+
+  async uploadDocument(params: {
+    bookingId: string;
+    category: UploadCategory;
+    originalFileName: string;
+    mimeType: AllowedUploadMimeType;
+    buffer: Buffer;
+  }): Promise<UploadedPrivateDocument> {
+    if (this.isSupabaseInCooldown()) {
+      return this.fallback.uploadDocument(params);
+    }
+    try {
+      return await this.primary.uploadDocument(params);
+    } catch (error) {
+      if (!this.shouldFailover(error)) {
+        throw error;
+      }
+      this.markSupabaseUnavailable('uploadDocument', error);
+      return this.fallback.uploadDocument(params);
+    }
+  }
+
+  async createSignedUrl(storagePath: string, bucket?: string): Promise<SignedUrlGrant> {
+    if (this.canFallbackToPostgres()) {
+      const inVault = await this.fallback.hasObject(storagePath, bucket);
+      if (inVault) {
+        return this.fallback.createSignedUrl(storagePath, bucket);
+      }
+    }
+    if (this.isSupabaseInCooldown()) {
+      return this.fallback.createSignedUrl(storagePath, bucket);
+    }
+    try {
+      return await this.primary.createSignedUrl(storagePath, bucket);
+    } catch (error) {
+      if (!this.shouldFailover(error)) {
+        throw error;
+      }
+      this.markSupabaseUnavailable('createSignedUrl', error);
+      return this.fallback.createSignedUrl(storagePath, bucket);
+    }
+  }
+
+  async downloadDocument(storagePath: string, bucket?: string): Promise<Buffer> {
+    if (this.canFallbackToPostgres()) {
+      const inVault = await this.fallback.hasObject(storagePath, bucket);
+      if (inVault) {
+        return this.fallback.downloadDocument(storagePath, bucket);
+      }
+    }
+    if (this.isSupabaseInCooldown()) {
+      return this.fallback.downloadDocument(storagePath, bucket);
+    }
+    try {
+      return await this.primary.downloadDocument(storagePath, bucket);
+    } catch (error) {
+      if (!this.shouldFailover(error)) {
+        throw error;
+      }
+      this.markSupabaseUnavailable('downloadDocument', error);
+      return this.fallback.downloadDocument(storagePath, bucket);
+    }
+  }
+
+  async deleteDocument(storagePath: string, bucket?: string): Promise<void> {
+    if (this.canFallbackToPostgres()) {
+      const inVault = await this.fallback.hasObject(storagePath, bucket);
+      if (inVault) {
+        await this.fallback.deleteDocument(storagePath, bucket);
+        return;
+      }
+    }
+    if (this.isSupabaseInCooldown()) {
+      await this.fallback.deleteDocument(storagePath, bucket);
+      return;
+    }
+    try {
+      await this.primary.deleteDocument(storagePath, bucket);
+    } catch (error) {
+      if (!this.shouldFailover(error)) {
+        throw error;
+      }
+      this.markSupabaseUnavailable('deleteDocument', error);
+      await this.fallback.deleteDocument(storagePath, bucket);
     }
   }
 }
@@ -466,9 +961,97 @@ export class S3PrivateIdStorage implements PrivateIdStorage {
   }
 }
 
+export async function checkPrivateStorageHealth(): Promise<StorageHealthReport> {
+  const env = getEnv();
+  if (env.STORAGE_PROVIDER === 's3') {
+    return {
+      configuredProvider: 's3',
+      effectiveProvider: 's3',
+      status: env.S3_BUCKET ? 'connected' : 'degraded',
+      failoverActive: false,
+    };
+  }
+
+  if (env.STORAGE_PROVIDER === 'postgres') {
+    try {
+      await queryPool('SELECT 1 FROM public.private_vault_objects LIMIT 1');
+      return {
+        configuredProvider: 'postgres',
+        effectiveProvider: 'postgres_encrypted_vault',
+        status: 'connected',
+        failoverActive: false,
+      };
+    } catch {
+      return {
+        configuredProvider: 'postgres',
+        effectiveProvider: 'postgres_encrypted_vault',
+        status: 'degraded',
+        failoverActive: false,
+      };
+    }
+  }
+
+  // STORAGE_PROVIDER === 'supabase'
+  try {
+    const sb = new SupabasePrivateIdStorage();
+    await sb.verifyBucketAvailable();
+    return {
+      configuredProvider: 'supabase',
+      effectiveProvider: 'supabase',
+      status: 'connected',
+      failoverActive: false,
+    };
+  } catch (error) {
+    if (
+      error instanceof AppError &&
+      error.code === ERROR_CODES.PUBLIC_BUCKET_FORBIDDEN
+    ) {
+      return {
+        configuredProvider: 'supabase',
+        effectiveProvider: 'supabase',
+        status: 'degraded',
+        failoverActive: false,
+      };
+    }
+
+    if (env.DATABASE_URL && env.MAGIC_LINK_SECRET) {
+      try {
+        await queryPool('SELECT 1 FROM public.private_vault_objects LIMIT 1');
+        return {
+          configuredProvider: 'supabase',
+          effectiveProvider: 'postgres_encrypted_vault',
+          status: 'vault_failover_active',
+          failoverActive: true,
+        };
+      } catch {
+        return {
+          configuredProvider: 'supabase',
+          effectiveProvider: 'postgres_encrypted_vault',
+          status: 'degraded',
+          failoverActive: true,
+        };
+      }
+    }
+
+    return {
+      configuredProvider: 'supabase',
+      effectiveProvider: 'supabase',
+      status: 'degraded',
+      failoverActive: false,
+    };
+  }
+}
+
 export function createDefaultPrivateStorage(): PrivateIdStorage {
   const env = getEnv();
-  return env.STORAGE_PROVIDER === 's3'
-    ? new S3PrivateIdStorage()
-    : new SupabasePrivateIdStorage();
+  if (env.STORAGE_PROVIDER === 's3') {
+    return new S3PrivateIdStorage();
+  }
+  if (env.STORAGE_PROVIDER === 'postgres') {
+    return new PostgresEncryptedPrivateStorage();
+  }
+  return new ResilientPrivateIdStorage(
+    new SupabasePrivateIdStorage(),
+    new PostgresEncryptedPrivateStorage()
+  );
 }

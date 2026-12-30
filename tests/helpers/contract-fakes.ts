@@ -1058,6 +1058,99 @@ export class ContractTestRepository implements TruStayRepository {
     this.adminSettings.updatedAt = new Date().toISOString();
     return structuredClone(this.adminSettings);
   }
+
+  async resetBookingForDemo(
+    bookingId: string,
+    options?: { checkInDate?: string; checkOutDate?: string }
+  ): Promise<{
+    booking: BookingRecord;
+    removedStorageObjects: Array<{ bucket: string; storagePath: string }>;
+  }> {
+    const existing = this.bookings.get(bookingId);
+    if (!existing) {
+      throw new AppError(ERROR_CODES.BOOKING_NOT_FOUND, 'Booking not found.', 404);
+    }
+
+    const removedMap = new Map<string, { bucket: string; storagePath: string }>();
+    for (const [id, guest] of this.guests.entries()) {
+      if (guest.bookingId === bookingId) {
+        if (!guest.purgedAt && guest.documentStoragePath) {
+          removedMap.set(`${guest.documentStorageBucket}:${guest.documentStoragePath}`, {
+            bucket: guest.documentStorageBucket,
+            storagePath: guest.documentStoragePath,
+          });
+        }
+        this.guests.delete(id);
+      }
+    }
+    for (const [id, doc] of this.uploadedDocuments.entries()) {
+      if (doc.bookingId === bookingId) {
+        if (!doc.purgedAt && doc.storagePath) {
+          removedMap.set(`${doc.storageBucket}:${doc.storagePath}`, {
+            bucket: doc.storageBucket,
+            storagePath: doc.storagePath,
+          });
+        }
+        this.uploadedDocuments.delete(id);
+      }
+    }
+    for (const [id, pdf] of this.bookingDocuments.entries()) {
+      if (pdf.bookingId === bookingId) {
+        if (!pdf.purgedAt && pdf.storagePath) {
+          removedMap.set(`${pdf.storageBucket}:${pdf.storagePath}`, {
+            bucket: pdf.storageBucket,
+            storagePath: pdf.storagePath,
+          });
+        }
+        this.bookingDocuments.delete(id);
+      }
+    }
+    for (const [id, msg] of this.messages.entries()) {
+      if (msg.bookingId === bookingId) this.messages.delete(id);
+    }
+    for (const [id, disp] of this.receptionDispatches.entries()) {
+      if (disp.bookingId === bookingId) this.receptionDispatches.delete(id);
+    }
+    for (const [id, alert] of this.opsAlerts.entries()) {
+      if (alert.bookingId === bookingId) this.opsAlerts.delete(id);
+    }
+    for (const [id, rem] of this.preArrivalReminders.entries()) {
+      if (rem.bookingId === bookingId) this.preArrivalReminders.delete(id);
+    }
+    for (const [id, req] of this.maintenanceRequests.entries()) {
+      if (req.bookingId === bookingId) this.maintenanceRequests.delete(id);
+    }
+
+    const updated: BookingRecord = {
+      ...existing,
+      status: 'pending_info',
+      estimatedArrivalTime: null,
+      parkingRequired: null,
+      parkingNotes: null,
+      guestEmail: null,
+      preferredLang: 'en',
+      receptionEmailSent: false,
+      receptionEmailSentAt: null,
+      keylessAdded: false,
+      keylessAddedAt: null,
+      keylessAddedBy: null,
+      detRegistered: false,
+      detRegisteredAt: null,
+      detRegisteredBy: null,
+      needsStaffTakeover: false,
+      handoffReason: null,
+      handoffTriggeredAt: null,
+      checkInDate: options?.checkInDate ?? existing.checkInDate,
+      checkOutDate: options?.checkOutDate ?? existing.checkOutDate,
+      updatedAt: new Date().toISOString(),
+    };
+    this.bookings.set(bookingId, updated);
+
+    return {
+      booking: structuredClone(updated),
+      removedStorageObjects: Array.from(removedMap.values()),
+    };
+  }
 }
 
 export class ContractTestPrivateStorage implements PrivateIdStorage {

@@ -7,7 +7,7 @@ const envSchema = z.object({
   DATABASE_SSL: z.enum(['true', 'false']).default('true'),
 
   // Private Storage
-  STORAGE_PROVIDER: z.enum(['supabase', 's3']).default('supabase'),
+  STORAGE_PROVIDER: z.enum(['supabase', 's3', 'postgres']).default('supabase'),
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(900),
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),

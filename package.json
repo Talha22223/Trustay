@@ -15,6 +15,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "qr:issue": "tsx scripts/issue-magic-link.ts",
+    "demo:reset": "tsx scripts/reset-demo.ts",
     "retention:purge": "tsx scripts/purge-expired-documents.ts",
     "worker:reminders": "tsx scripts/run-pre-arrival-worker.ts",
     "det:prefill": "tsx scripts/det-prefill-playwright.ts"

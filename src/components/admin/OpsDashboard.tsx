@@ -167,6 +167,46 @@ export function OpsDashboard() {
     setTimeout(() => setCopiedId(null), 1800);
   }
 
+  async function handleResetDemoBooking(
+    bookingId: string,
+    reservationCode: string
+  ): Promise<void> {
+    const confirmed = window.confirm(
+      `Reset ${reservationCode} back to Step 1 (pending_info)? This clears test guests, IDs, chat messages, PDFs, reception dispatches, and maintenance tickets while keeping the same QR link and phone number.`
+    );
+    if (!confirmed) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch(
+        `/api/admin/bookings/${encodeURIComponent(bookingId)}/reset`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...adminHeaders,
+          },
+          body: JSON.stringify({ refreshDates: true }),
+        }
+      );
+      const json = (await res.json()) as {
+        booking?: { reservationCode: string; checkInDate: string; checkOutDate: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.booking) {
+        throw new Error(json.error?.message || 'Demo booking reset failed.');
+      }
+      setStatusMessage(
+        `Reset ${json.booking.reservationCode} cleanly back to Step 1 (${json.booking.checkInDate} → ${json.booking.checkOutDate}). Ready for a fresh ID upload demo!`
+      );
+      await loadPipeline(adminKey);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Demo reset failed.');
+    }
+  }
+
   async function handleMarkKeylessAdded(bookingId: string): Promise<void> {
     setErrorMessage(null);
     setStatusMessage(null);
@@ -729,6 +769,20 @@ export function OpsDashboard() {
                               <span>{row.documents[0]!.invoiceNumber}</span>
                             </button>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleResetDemoBooking(
+                                row.booking.id,
+                                row.booking.reservationCode
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>Reset Demo</span>
+                          </button>
                         </div>
                       </div>
 

@@ -25,7 +25,13 @@ vi.mock('@supabase/supabase-js', () => ({
   })),
 }));
 
-import { SupabasePrivateIdStorage } from '@/server/storage/private-id-storage';
+import {
+  PostgresEncryptedPrivateStorage,
+  ResilientPrivateIdStorage,
+  signVaultUrlParams,
+  SupabasePrivateIdStorage,
+  verifySignedVaultUrlParams,
+} from '@/server/storage/private-id-storage';
 
 describe('Private ID Storage Security & Localization Parity', () => {
   afterEach(() => {
@@ -95,6 +101,104 @@ describe('Private ID Storage Security & Localization Parity', () => {
           unitName: 'Unit 2215',
         })
       ).toContain('MT-TEST-01');
+    }
+  });
+
+  it('enforces 15-minute HMAC signed URL verification for the encrypted Postgres private vault', () => {
+    process.env.MAGIC_LINK_SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef';
+    const now = Math.floor(Date.now() / 1000);
+    const validExp = now + 600;
+    const validSig = signVaultUrlParams({
+      bucket: 'id-documents',
+      storagePath: 'bookings/b1/guest-id/test.jpg',
+      expUnixSeconds: validExp,
+    });
+
+    const verified = verifySignedVaultUrlParams({
+      bucket: 'id-documents',
+      storagePath: 'bookings/b1/guest-id/test.jpg',
+      exp: String(validExp),
+      signature: validSig,
+      nowUnixSeconds: now,
+    });
+    expect(verified.storagePath).toBe('bookings/b1/guest-id/test.jpg');
+
+    // Expired link rejected
+    expect(() =>
+      verifySignedVaultUrlParams({
+        bucket: 'id-documents',
+        storagePath: 'bookings/b1/guest-id/test.jpg',
+        exp: String(now - 5),
+        signature: signVaultUrlParams({
+          bucket: 'id-documents',
+          storagePath: 'bookings/b1/guest-id/test.jpg',
+          expUnixSeconds: now - 5,
+        }),
+        nowUnixSeconds: now,
+      })
+    ).toThrow(AppError);
+
+    // Tampered signature rejected
+    expect(() =>
+      verifySignedVaultUrlParams({
+        bucket: 'id-documents',
+        storagePath: 'bookings/b1/guest-id/test.jpg',
+        exp: String(validExp),
+        signature: `${validSig}tampered`,
+        nowUnixSeconds: now,
+      })
+    ).toThrow(AppError);
+
+    // Lifetime > 15 min rejected
+    const tooLongExp = now + 3600;
+    expect(() =>
+      verifySignedVaultUrlParams({
+        bucket: 'id-documents',
+        storagePath: 'bookings/b1/guest-id/test.jpg',
+        exp: String(tooLongExp),
+        signature: signVaultUrlParams({
+          bucket: 'id-documents',
+          storagePath: 'bookings/b1/guest-id/test.jpg',
+          expUnixSeconds: tooLongExp,
+        }),
+        nowUnixSeconds: now,
+      })
+    ).toThrow(AppError);
+  });
+
+  it('never falls back to Postgres vault on PUBLIC_BUCKET_FORBIDDEN security violation', async () => {
+    process.env.SUPABASE_URL = 'https://example-project.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-secret-key';
+    process.env.SUPABASE_PRIVATE_ID_BUCKET = 'id-documents';
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+    process.env.MAGIC_LINK_SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef';
+    ResilientPrivateIdStorage.resetCircuitBreaker();
+
+    mockGetBucket.mockResolvedValueOnce({
+      data: { id: 'id-documents', name: 'id-documents', public: true },
+      error: null,
+    });
+
+    const resilient = new ResilientPrivateIdStorage(
+      new SupabasePrivateIdStorage(),
+      new PostgresEncryptedPrivateStorage()
+    );
+
+    try {
+      await resilient.uploadDocument({
+        bookingId: 'booking-123',
+        category: 'guest-id',
+        originalFileName: 'passport.jpg',
+        mimeType: 'image/jpeg',
+        buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00]),
+      });
+      expect.fail('Expected PUBLIC_BUCKET_FORBIDDEN');
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppError);
+      expect((error as AppError).code).toBe(ERROR_CODES.PUBLIC_BUCKET_FORBIDDEN);
+    } finally {
+      delete process.env.DATABASE_URL;
+      delete process.env.MAGIC_LINK_SECRET;
     }
   });
 });

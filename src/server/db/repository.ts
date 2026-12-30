@@ -1,5 +1,5 @@
 import type { PoolClient, QueryResultRow } from 'pg';
-import { getPool, withTransaction } from '@/server/db/pool';
+import { getRetryablePool, withTransaction } from '@/server/db/pool';
 import { AppError, ERROR_CODES } from '@/server/errors/app-error';
 import { UUID_REGEX } from '@/server/validation/schemas';
 import type {
@@ -308,6 +308,13 @@ export interface TruStayRepository {
     bookingId: string,
     registeredBy: string
   ): Promise<BookingRecord>;
+  resetBookingForDemo(
+    bookingId: string,
+    options?: { checkInDate?: string; checkOutDate?: string }
+  ): Promise<{
+    booking: BookingRecord;
+    removedStorageObjects: Array<{ bucket: string; storagePath: string }>;
+  }>;
 
   listGuestsByBookingId(bookingId: string): Promise<GuestRecord[]>;
   findGuestById(guestId: string, bookingId: string): Promise<GuestRecord | null>;
@@ -742,7 +749,7 @@ export class PostgresTruStayRepository implements TruStayRepository {
   }
 
   private get db(): Queryable {
-    return this.client ?? getPool();
+    return this.client ?? getRetryablePool();
   }
 
   async withTransaction<T>(fn: (tx: TruStayRepository) => Promise<T>): Promise<T> {
@@ -2133,5 +2140,100 @@ export class PostgresTruStayRepository implements TruStayRepository {
       throw new AppError(ERROR_CODES.INTERNAL_ERROR, 'Admin settings row missing.', 500);
     }
     return mapAdminSettingsRow(row);
+  }
+
+  async resetBookingForDemo(
+    bookingId: string,
+    options?: { checkInDate?: string; checkOutDate?: string }
+  ): Promise<{
+    booking: BookingRecord;
+    removedStorageObjects: Array<{ bucket: string; storagePath: string }>;
+  }> {
+    const guestDocs = await this.db.query<{ bucket: string; storage_path: string }>(
+      `SELECT document_storage_bucket AS bucket, document_storage_path AS storage_path
+       FROM public.guests WHERE booking_id = $1 AND purged_at IS NULL`,
+      [bookingId]
+    );
+    const uploadDocs = await this.db.query<{ bucket: string; storage_path: string }>(
+      `SELECT storage_bucket AS bucket, storage_path
+       FROM public.uploaded_documents WHERE booking_id = $1 AND purged_at IS NULL`,
+      [bookingId]
+    );
+    const pdfDocs = await this.db.query<{ bucket: string; storage_path: string }>(
+      `SELECT storage_bucket AS bucket, storage_path
+       FROM public.booking_documents WHERE booking_id = $1 AND purged_at IS NULL`,
+      [bookingId]
+    );
+
+    const uniqueMap = new Map<string, { bucket: string; storagePath: string }>();
+    for (const row of [...guestDocs.rows, ...uploadDocs.rows, ...pdfDocs.rows]) {
+      if (row.storage_path) {
+        uniqueMap.set(`${row.bucket}:${row.storage_path}`, {
+          bucket: row.bucket,
+          storagePath: row.storage_path,
+        });
+      }
+    }
+
+    await this.db.query('DELETE FROM public.maintenance_requests WHERE booking_id = $1', [
+      bookingId,
+    ]);
+    await this.db.query('DELETE FROM public.reception_dispatches WHERE booking_id = $1', [
+      bookingId,
+    ]);
+    await this.db.query('DELETE FROM public.booking_documents WHERE booking_id = $1', [
+      bookingId,
+    ]);
+    await this.db.query('DELETE FROM public.uploaded_documents WHERE booking_id = $1', [
+      bookingId,
+    ]);
+    await this.db.query('DELETE FROM public.guests WHERE booking_id = $1', [bookingId]);
+    await this.db.query('DELETE FROM public.messages WHERE booking_id = $1', [bookingId]);
+    await this.db.query('DELETE FROM public.ops_alerts WHERE booking_id = $1', [
+      bookingId,
+    ]);
+    await this.db.query('DELETE FROM public.pre_arrival_reminders WHERE booking_id = $1', [
+      bookingId,
+    ]);
+
+    const updated = await this.db.query(
+      `
+      UPDATE public.bookings
+      SET
+        status = 'pending_info',
+        estimated_arrival_time = NULL,
+        parking_required = NULL,
+        parking_notes = NULL,
+        guest_email = NULL,
+        preferred_lang = 'en',
+        reception_email_sent = FALSE,
+        reception_email_sent_at = NULL,
+        keyless_added = FALSE,
+        keyless_added_at = NULL,
+        keyless_added_by = NULL,
+        det_registered = FALSE,
+        det_registered_at = NULL,
+        det_registered_by = NULL,
+        needs_staff_takeover = FALSE,
+        handoff_reason = NULL,
+        handoff_triggered_at = NULL,
+        check_in_date = COALESCE($2::date, check_in_date),
+        check_out_date = COALESCE($3::date, check_out_date),
+        updated_at = NOW()
+      WHERE id = $1
+      RETURNING *
+      `,
+      [bookingId, options?.checkInDate ?? null, options?.checkOutDate ?? null]
+    );
+
+    const row = updated.rows[0];
+    if (!row) {
+      throw new AppError(ERROR_CODES.BOOKING_NOT_FOUND, 'Booking not found.', 404);
+    }
+
+    return {
+      booking: mapBookingRow(row),
+      removedStorageObjects: Array.from(uniqueMap.values()),
+    };
   }
 }
